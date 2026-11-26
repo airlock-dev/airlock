@@ -83,6 +83,8 @@ function runGateway(argv: string[], options: { runtimeOnly?: boolean } = {}): vo
     options: {
       config: { type: 'string', short: 'c', default: './airlock.yaml' },
       agent: { type: 'string', short: 'a' },
+      compact: { type: 'boolean', default: false },
+      full: { type: 'boolean', default: false },
       pretty: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -114,6 +116,8 @@ Usage:
 Options:
   -c, --config <path>    Config file path (default: ./airlock.yaml)
   -a, --agent <name>     Run in stdio mode for the given agent
+      --compact          Use compact MCP tool catalog mode in stdio mode (with --agent)
+      --full             Force full MCP tool catalog mode in stdio mode (with --agent)
       --pretty           Human-friendly colored log output
   -h, --help             Show this help message
 
@@ -176,11 +180,21 @@ Examples:
   }
 
   async function main(): Promise<void> {
+    if (values.compact && values.full) {
+      throw new Error('Cannot specify both --compact and --full.');
+    }
+    if ((values.compact || values.full) && !values.agent) {
+      throw new Error(
+        '--compact and --full are only supported in stdio mode (--agent <name>). For HTTP/SSE agents, connect to /agents/<name>/mcp/compact or set tool_catalog.mode in config.'
+      );
+    }
+
     const configPath = values.config ?? './airlock.yaml';
     const config = loadConfig(configPath);
 
     if (values.agent) {
-      await runStdioMode(config, values.agent, configPath).catch((err) => {
+      const toolCatalogMode = values.compact ? 'compact' : values.full ? 'full' : undefined;
+      await runStdioMode(config, values.agent, configPath, { toolCatalogMode }).catch((err) => {
         logger.error({ err }, 'Fatal error in stdio mode');
         process.exit(1);
       });

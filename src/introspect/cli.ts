@@ -1,4 +1,9 @@
 import { parseArgs } from 'util';
+import {
+  AIRLOCK_COMPACT_TOOLS,
+  AIRLOCK_STATUS_TOOL,
+  isAirlockCompactTool,
+} from '../airlock/tools.js';
 import { AllowlistEngine, type DetailedDecision } from '../allowlist/engine.js';
 import { matches } from '../allowlist/pattern.js';
 import { loadConfigDetailed, type Config, type ConfigDiagnostic } from '../config/loader.js';
@@ -428,7 +433,7 @@ export function lintCatalog(resolvedConfig: Config, catalog: LiveCatalog): LintF
   const seenDeadGrants = new Set<string>();
   for (const [agentName, agent] of agents) {
     for (const pattern of [...agent.allow, ...agent.ask]) {
-      if (pattern.includes('*')) continue;
+      if (pattern.includes('*') || isAirlockCompactTool(pattern)) continue;
       const providerId = pattern.split('/')[0];
       const served = catalog.get(providerId);
       if (!served || served.has(pattern)) continue;
@@ -529,6 +534,12 @@ export function lintConfig(rawConfig: Config, resolvedConfig?: Config): LintFind
     }
 
     for (const denyPattern of agent.deny) {
+      if (
+        AIRLOCK_COMPACT_TOOLS.some((tool) => matches(denyPattern, tool)) &&
+        !matches(denyPattern, AIRLOCK_STATUS_TOOL)
+      ) {
+        continue;
+      }
       const overlapsGrant = [...agent.allow, ...agent.ask].some((pattern) =>
         staticPatternsOverlap(pattern, denyPattern)
       );

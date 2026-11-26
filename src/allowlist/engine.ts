@@ -1,5 +1,5 @@
 import { bestSpecificity, specificity } from './pattern.js';
-import { isAirlockApprovalTool } from '../airlock/tools.js';
+import { isAirlockApprovalTool, isAirlockCompactTool } from '../airlock/tools.js';
 import type { AgentConfig } from '../config/schema.js';
 
 export type Decision = 'allow' | 'ask' | 'deny';
@@ -22,6 +22,10 @@ export class AllowlistEngine {
 
   reload(agents: Record<string, AgentConfig>): void {
     this.agents = agents;
+  }
+
+  hasAgent(agentId: string): boolean {
+    return Object.prototype.hasOwnProperty.call(this.agents, agentId);
   }
 
   evaluate(agentId: string, toolName: string): Decision {
@@ -87,6 +91,10 @@ export class AllowlistEngine {
     if (best < 0) {
       if (isAirlockApprovalTool(toolName) && canNeedApproval(agent)) {
         // Implicitly available to any agent that can hit an approval at all.
+        return { decision: 'allow', candidates };
+      }
+      if (isAirlockCompactTool(toolName) && agent.tool_catalog?.mode === 'compact') {
+        // Implicitly available to agents configured for compact catalog mode unless denied.
         return { decision: 'allow', candidates };
       }
       return { decision: 'default-deny', candidates };
