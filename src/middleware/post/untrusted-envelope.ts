@@ -14,7 +14,7 @@ export function untrustedEnvelopeMiddleware(): Middleware {
     // The airlock/* provider is implemented in-process by the gateway. Its responses are
     // first-party control/status data (and, for ask_user, the operator's direct answer), not
     // content returned by a downstream provider. Preserve that provenance instead of labeling
-    // it as untrusted. All external and sidecar providers remain enveloped by default.
+    // it as untrusted — all external and sidecar providers remain enveloped by default.
     if (isAirlockTool(ctx.toolName)) return response;
 
     const envelopeTag = makeEnvelopeTag();

@@ -671,6 +671,26 @@
             },
             "additionalProperties": false
           },
+          "tool_catalog": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "compact"
+                ]
+              },
+              "pin": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
           "tool_overrides": {
             "default": {},
             "type": "object",
@@ -1658,6 +1678,26 @@
                       }
                     ]
                   }
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "tool_catalog": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "compact"
+                ]
+              },
+              "pin": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string"
                 }
               }
             },

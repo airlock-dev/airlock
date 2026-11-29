@@ -9,6 +9,8 @@ import type {
   ProfileConfig,
   ToolArgConstraintConfig,
   ToolArgPolicyConfig,
+  ToolCatalogConfig,
+  ToolCatalogMode,
   ToolOverride,
 } from './schema.js';
 
@@ -17,6 +19,7 @@ export interface ResolvedPermissions {
   ask: string[];
   deny: string[];
   events?: AgentEventsConfig;
+  tool_catalog?: ToolCatalogConfig;
   tool_overrides: Record<string, ToolOverride>;
   arg_policy?: ToolArgPolicyConfig;
   arg_scope?: Record<string, string[]>;
@@ -72,6 +75,7 @@ type PermissionSource = Pick<
   | 'ask'
   | 'deny'
   | 'events'
+  | 'tool_catalog'
   | 'tool_overrides'
   | 'arg_policy'
   | 'arg_scope'
@@ -197,6 +201,9 @@ function unionPermissions(...sources: PermissionSource[]): ResolvedPermissions {
   const eventDeny = new Set<string>();
   const eventArgPolicy: ToolArgPolicyConfig = {};
   let hasEvents = false;
+  let hasToolCatalog = false;
+  let toolCatalogMode: ToolCatalogMode | undefined;
+  const toolCatalogPins = new Set<string>();
   const arg_policy: ToolArgPolicyConfig = {};
   const arg_scope: Record<string, string[]> = {};
   const command_policy: CommandPolicyConfig = {};
@@ -212,6 +219,13 @@ function unionPermissions(...sources: PermissionSource[]): ResolvedPermissions {
       for (const p of source.events.ask) eventAsk.add(p);
       for (const p of source.events.deny) eventDeny.add(p);
       mergeArgPolicy(eventArgPolicy, source.events.arg_policy);
+    }
+    if (source.tool_catalog) {
+      hasToolCatalog = true;
+      if (source.tool_catalog.mode !== undefined) {
+        toolCatalogMode = source.tool_catalog.mode;
+      }
+      for (const p of source.tool_catalog.pin) toolCatalogPins.add(p);
     }
     mergeArgPolicy(arg_policy, source.arg_policy);
     mergeArgScope(arg_scope, source.arg_scope);
@@ -230,6 +244,14 @@ function unionPermissions(...sources: PermissionSource[]): ResolvedPermissions {
             ask: Array.from(eventAsk),
             deny: Array.from(eventDeny),
             ...(Object.keys(eventArgPolicy).length > 0 ? { arg_policy: eventArgPolicy } : {}),
+          },
+        }
+      : {}),
+    ...(hasToolCatalog
+      ? {
+          tool_catalog: {
+            ...(toolCatalogMode !== undefined ? { mode: toolCatalogMode } : {}),
+            pin: Array.from(toolCatalogPins),
           },
         }
       : {}),
@@ -710,6 +732,7 @@ export function applyProfiles(config: GatewayConfig): void {
     agent.allow = resolved.allow;
     agent.ask = resolved.ask;
     agent.deny = resolved.deny;
+    agent.tool_catalog = resolved.tool_catalog;
     if (resolved.events) {
       agent.events = {
         ...resolved.events,

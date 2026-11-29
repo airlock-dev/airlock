@@ -24,7 +24,12 @@ import { runStdioServer } from './transport/stdio-server.js';
 import { ConfigWatcher } from './config/watcher.js';
 import type { Config } from './config/loader.js';
 import type { ApprovalApi } from './hitl/providers/types.js';
-import { getBuiltinProviders, getMcpConfigs, getProviderInstructions } from './config/schema.js';
+import {
+  getBuiltinProviders,
+  getMcpConfigs,
+  getProviderInstructions,
+  type ToolCatalogMode,
+} from './config/schema.js';
 import { buildAdapters } from './backend/factory.js';
 import { ActivityStream } from './activity/stream.js';
 import { checkRequestSecurity, type RequestSecurityOptions } from './security/request.js';
@@ -38,7 +43,8 @@ const log = childLogger('stdio-mode');
 export async function runStdioMode(
   config: Config,
   agentId: string,
-  configPath: string
+  configPath: string,
+  options: { toolCatalogMode?: ToolCatalogMode } = {}
 ): Promise<void> {
   const agentConfig = config.agents[agentId];
   if (!agentConfig) {
@@ -326,9 +332,10 @@ export async function runStdioMode(
     hitlEngine.setTimeoutMs(newConfig.approvals.timeout_ms);
     hitlEngine.configure(engineOptionsFromConfig(newConfig, getConfig));
     updateManagementRequestSecurity(newConfig, managementRequestSecurity);
-    // Apply allowlist, per-agent upload revocations, and event-stream revocation immediately
-    // before waiting on slow provider-pool reconnects.
+    // Apply allowlist, registry agent/alias map, per-agent upload revocations, and event-stream
+    // revocation immediately before waiting on slow provider-pool reconnects.
     allowlist.reload(newConfig.agents);
+    registry.reloadAgents(newConfig.agents, getProviderInstructions(newConfig.providers));
     uploadStore.reconcileAgents(newConfig.agents);
     if (!newConfig.uploads?.enabled) {
       const closing = uploadApp;
@@ -352,7 +359,6 @@ export async function runStdioMode(
       )
       .then(async () => {
         if (myEpoch !== reloadEpoch || shuttingDown || cleanedUp) return;
-        registry.reloadAgents(newConfig.agents, getProviderInstructions(newConfig.providers));
         const newAdapters = buildAdapters(newConfig, pool, {
           uploadStore,
           airlock: airlockDeps(),
@@ -480,6 +486,7 @@ export async function runStdioMode(
       securityConfig: config.security,
       uploadStore,
       eventService,
+      ...(options.toolCatalogMode ? { toolCatalogMode: options.toolCatalogMode } : {}),
     });
   } finally {
     process.off('SIGTERM', handleSigterm);

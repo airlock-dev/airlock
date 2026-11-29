@@ -24,6 +24,10 @@ export class AllowlistEngine {
     this.agents = agents;
   }
 
+  hasAgent(agentId: string): boolean {
+    return Object.prototype.hasOwnProperty.call(this.agents, agentId);
+  }
+
   evaluate(agentId: string, toolName: string): Decision {
     const result = this.evaluateDetailed(agentId, toolName);
     return result.decision === 'default-deny' ? 'deny' : result.decision;

@@ -777,6 +777,32 @@ export const LimitsConfig = z
   .strict();
 export type LimitsConfig = z.infer<typeof LimitsConfig>;
 
+export const ToolCatalogMode = z.enum(['full', 'compact']);
+export type ToolCatalogMode = z.infer<typeof ToolCatalogMode>;
+
+/**
+ * Presentation-only control over how `tools/list` exposes an agent's allowed tool catalog.
+ *
+ * - `full` (default): advertise every policy-visible tool schema directly in `tools/list`.
+ * - `compact`: advertise only `pin`ned tools plus `airlock_search_tools` and `airlock_call_tool`
+ *   so broad agents do not bloat model context with hundreds of schemas.
+ *
+ * Never widens permissions: `pin` filters the agent's already-allowed surface, and
+ * `airlock_call_tool` dispatches through the full middleware pipeline (allowlist, argument policy,
+ * schema validation, detectors, sandbox, approvals, and audit). Clients can also override the mode
+ * per connection via `/agents/:id/mcp/compact`, `/agents/:id/mcp/full`,
+ * `/agents/:id/sse/compact`, `/agents/:id/sse/full`, or `airlock --agent <id> --compact` / `--full`.
+ */
+export const ToolCatalogConfig = z
+  .object({
+    /** `full` or `compact`. Omit on a profile or agent that only adds `pin` patterns so an inherited mode is preserved. */
+    mode: ToolCatalogMode.optional(),
+    /** Tool names or glob patterns (`provider/tool`, `provider/*`, or sanitized `provider_tool`) always advertised in `tools/list` during compact mode. */
+    pin: z.array(z.string()).default([]),
+  })
+  .strict();
+export type ToolCatalogConfig = z.infer<typeof ToolCatalogConfig>;
+
 export const AgentConfig = z
   .object({
     token: EnvString.optional(),
@@ -800,6 +826,7 @@ export const AgentConfig = z
     ask: z.array(z.string()).default([]),
     deny: z.array(z.string()).default([]),
     events: AgentEventsConfig.optional(),
+    tool_catalog: ToolCatalogConfig.optional(),
     tool_overrides: z.record(z.string(), ToolOverride).prefault({}),
     arg_policy: ToolArgPolicyConfig.optional(),
     arg_scope: ArgScopeConfig.optional(),
@@ -829,6 +856,7 @@ export const ProfileConfig = z
     ask: z.array(z.string()).default([]),
     deny: z.array(z.string()).default([]),
     events: AgentEventsConfig.optional(),
+    tool_catalog: ToolCatalogConfig.optional(),
     // Composes through `extends` alongside the permission lists, so a profile that grants a
     // provider's tools can also carry the notes an agent needs to use them correctly.
     tool_overrides: z.record(z.string(), ToolOverride).prefault({}),

@@ -40,11 +40,12 @@ Airlock ships with these built-in providers:
 
 - **exec** — shell command execution via `exec/run`, with per-agent command policies
 - **http** — HTTP requests via `http/get`, `http/post`, `http/put`, `http/delete`, `http/patch`, `http/head`, with domain allowlists, blocked host enforcement, and optional staged file uploads (`multipart` / `body_upload`)
-- **airlock** — notification, human prompt, approval, staged upload, and agent-visible status tools:
+- **airlock** — notification, human prompt, approval, staged upload, compact-catalog, and agent-visible status tools:
   `airlock/ask_user`, `airlock/notify_user`, `airlock/log`,
   `airlock/status`, `airlock/list_provider_tools`, `airlock/request_approval`,
-  `airlock/await_approval`, and (when `uploads.enabled: true`)
-  `airlock/prepare_upload` and `airlock/delete_upload`
+  `airlock/await_approval`, (when `uploads.enabled: true`)
+  `airlock/prepare_upload` and `airlock/delete_upload`, and (when compact MCP mode is active)
+  `airlock/search_tools` and `airlock/call_tool`
 
 ```yaml
 providers:
@@ -66,6 +67,12 @@ for that reason. Set `airlock: { type: builtin, enabled: false }` to remove it.
 `airlock/status` and `airlock/list_provider_tools` are permission-aware:
 they only show providers and tools visible to the current agent, group tools by
 `allow` and `ask`, and omit denied tools.
+
+When an agent runs in [compact MCP mode](/guides/http-agents#compact-tool-catalog-mode-mcp-compact)
+(`tool_catalog.mode: compact`, `/agents/<agent>/mcp/compact`, `/agents/<agent>/sse/compact`, or
+`airlock --agent <name> --compact`), `airlock/search_tools` and `airlock/call_tool` are available
+without an explicit allow (unless explicitly denied) so `tools/list` can stay small while every
+dispatched call still passes through the full policy, approval, and audit pipeline.
 
 For safe Python or other scripting workflows, expose `exec/run` aliases such as
 `python/sandboxed` with sandbox presets. See [Sandbox Presets and

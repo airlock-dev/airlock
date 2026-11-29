@@ -2,6 +2,7 @@ import { SSEServerTransport } from '@modelcontextprotocol/server-legacy/sse';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { createAgentServer, connectAgentServer } from './agent-server.js';
 import type { AgentServerDeps } from './agent-server.js';
+import type { ToolCatalogMode } from '../config/schema.js';
 import { childLogger } from '../util/logger.js';
 import {
   checkAgentBearerAuth,
@@ -67,7 +68,11 @@ export async function sseServerPlugin(
     await Promise.allSettled([...sessions.values()].map(({ transport }) => transport.close()));
   });
 
-  app.get('/agents/:profileId/sse', async (request: FastifyRequest, reply: FastifyReply) => {
+  async function handleSseConnect(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    toolCatalogMode?: ToolCatalogMode
+  ): Promise<void> {
     const { profileId } = request.params as { profileId: string };
 
     const deps = opts.getDeps(profileId);
@@ -83,7 +88,7 @@ export async function sseServerPlugin(
       return reply.status(admit.status).send({ error: admit.message });
     }
 
-    log.info({ profileId }, 'New SSE connection');
+    log.info({ profileId, ...(toolCatalogMode ? { toolCatalogMode } : {}) }, 'New SSE connection');
 
     // Prevent Fastify from finalising the response when the handler returns —
     // the SSE connection must stay open until the client disconnects.
@@ -139,6 +144,7 @@ export async function sseServerPlugin(
       era: 'legacy',
       downstreamSessionId: transport.sessionId,
       signal: sessionAc.signal,
+      ...(toolCatalogMode ? { toolCatalogMode } : {}),
       ...(requestHost ? { requestHost } : {}),
     });
     await connectAgentServer(server, transport);
@@ -167,7 +173,15 @@ export async function sseServerPlugin(
       cleanup();
       transport.close().catch(() => {});
     });
-  });
+  }
+
+  app.get('/agents/:profileId/sse', (request, reply) => handleSseConnect(request, reply));
+  app.get('/agents/:profileId/sse/compact', (request, reply) =>
+    handleSseConnect(request, reply, 'compact')
+  );
+  app.get('/agents/:profileId/sse/full', (request, reply) =>
+    handleSseConnect(request, reply, 'full')
+  );
 
   app.post('/agents/:profileId/messages', async (request: FastifyRequest, reply: FastifyReply) => {
     const { profileId } = request.params as { profileId: string };

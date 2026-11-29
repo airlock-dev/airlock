@@ -21,6 +21,7 @@ import { hasConflictingBearerAuth, resolveProviderBearerFile } from './provider-
 import { matches } from '../allowlist/pattern.js';
 import {
   AIRLOCK_APPROVAL_TOOLS,
+  AIRLOCK_COMPACT_TOOLS,
   AIRLOCK_NON_ASK_TOOLS,
   AIRLOCK_UPLOAD_TOOLS,
 } from '../airlock/tools.js';
@@ -580,13 +581,14 @@ export function validateConfig(config: Config): ConfigDiagnostic[] {
     );
 
     for (const pattern of allPatterns) {
-      // Without an `airlock` provider entry the gateway still serves the approval tools (and the
-      // upload tools when uploads.enabled is true), so a pattern naming one of them refers to
-      // something real.
+      // Without an `airlock` provider entry the gateway still serves the approval tools, compact
+      // meta-tools (when compact mode is active), and upload tools (when uploads.enabled is true),
+      // so a pattern naming one of them refers to something real.
       if (
         !providerNames.has('airlock') &&
         pattern.startsWith('airlock/') &&
         (AIRLOCK_APPROVAL_TOOLS.some((tool) => matches(pattern, tool)) ||
+          AIRLOCK_COMPACT_TOOLS.some((tool) => matches(pattern, tool)) ||
           (config.uploads?.enabled && AIRLOCK_UPLOAD_TOOLS.some((tool) => matches(pattern, tool))))
       ) {
         continue;
@@ -650,7 +652,7 @@ export function validateConfig(config: Config): ConfigDiagnostic[] {
           agent: agentId,
           message: `"${askPattern}" puts ${forbiddenAirlockTool} behind ask, which is not allowed.`,
           suggestion:
-            'Move Airlock human-attention tools to allow or deny. They cannot require approval without creating recursive approval.',
+            'Move Airlock control and compact-catalog tools to allow or deny. They cannot require approval without creating recursive approval.',
         });
       }
 

@@ -259,9 +259,14 @@ profiles:
 Profiles may extend other profiles. Profile inheritance is resolved once at
 config load, before agents consume profiles. Unknown profile references and
 profile cycles are fatal config errors. Profiles can also carry `arg_policy`,
-`arg_scope`, and `tool_overrides` entries that agents inherit alongside
-allow/ask/deny rules — so the profile that grants a provider's tools can also
-carry the notes an agent needs to use them correctly.
+`arg_scope`, `tool_catalog`, and `tool_overrides` entries that agents inherit
+alongside allow/ask/deny rules — so the profile that grants a provider's tools
+can also carry the notes or compact-catalog pins an agent needs to use them
+correctly.
+
+When `tool_catalog` is set at several levels, `pin` lists union across the
+inheritance chain and the last defined `mode` wins (so a child profile or agent
+that only adds `pin` entries keeps its parent's `mode`).
 
 When the same tool is overridden at several levels, later sources (the agent
 last) win field by field, with two exceptions that would otherwise destroy
@@ -518,6 +523,12 @@ agents:
       enabled: true
       presets: [local_transform]
 
+    tool_catalog: # Presentation-only compact MCP mode (shrinks tools/list for broad agents)
+      mode: compact # `full` (default) or `compact`
+      pin: # Allowed tools always advertised directly in tools/list during compact mode
+        - airlock/status
+        - github/get_me
+
     tool_overrides: # Tool variants
       python/sandboxed:
         alias_of: exec/run
@@ -553,18 +564,20 @@ guidance on both disallowed-value and missing-required-argument denials.
 
 Other agent fields and their defaults:
 
-| Field                            | Default         | Effect                                                                               |
-| -------------------------------- | --------------- | ------------------------------------------------------------------------------------ |
-| `exec.default_timeout_ms`        | `30000`         | Timeout for `exec/run`; a call's own `timeout_ms` may not exceed it                  |
-| `exec.env`                       | `{}`            | Environment for executed commands (used literally)                                   |
-| `http.domain_allowlist`          | `[]`            | Hosts the built-in HTTP tools may reach                                              |
-| `http.max_response_bytes`        | `1048576`       | Response size cap for built-in HTTP tools                                            |
-| `http.timeout_ms`                | `30000`         | Request timeout for built-in HTTP tools                                              |
-| `sandbox.enabled`                | `false`         | Wrap `exec/run` (and its aliases) in the OS sandbox                                  |
-| `sandbox.filesystem.allow_write` | `['.', '/tmp']` | Writable paths when the sandbox is enabled                                           |
-| `expose_tools_api`               | `false`         | Opt this agent into the REST tools API when `server.expose_tools_api` is `per-agent` |
-| `approval_mode`                  | —               | `sync` or `async`; overrides `approvals.mode` for this agent                         |
-| `limits`                         | —               | Per-agent resource limits; same fields as [`security.limits`](#security-limits)      |
+| Field                            | Default         | Effect                                                                                                                             |
+| -------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `exec.default_timeout_ms`        | `30000`         | Timeout for `exec/run`; a call's own `timeout_ms` may not exceed it                                                                |
+| `exec.env`                       | `{}`            | Environment for executed commands (used literally)                                                                                 |
+| `http.domain_allowlist`          | `[]`            | Hosts the built-in HTTP tools may reach                                                                                            |
+| `http.max_response_bytes`        | `1048576`       | Response size cap for built-in HTTP tools                                                                                          |
+| `http.timeout_ms`                | `30000`         | Request timeout for built-in HTTP tools                                                                                            |
+| `sandbox.enabled`                | `false`         | Wrap `exec/run` (and its aliases) in the OS sandbox                                                                                |
+| `sandbox.filesystem.allow_write` | `['.', '/tmp']` | Writable paths when the sandbox is enabled                                                                                         |
+| `expose_tools_api`               | `false`         | Opt this agent into the REST tools API when `server.expose_tools_api` is `per-agent`                                               |
+| `approval_mode`                  | —               | `sync` or `async`; overrides `approvals.mode` for this agent                                                                       |
+| `tool_catalog.mode`              | `full`          | `full` advertises every allowed tool; `compact` advertises only `pin`ned tools plus `airlock_search_tools` and `airlock_call_tool` |
+| `tool_catalog.pin`               | `[]`            | Glob patterns (`provider/tool`, `provider/*`, or `provider_tool`) kept in `tools/list` during compact mode                         |
+| `limits`                         | —               | Per-agent resource limits; same fields as [`security.limits`](#security-limits)                                                    |
 
 ## `approvals`
 
