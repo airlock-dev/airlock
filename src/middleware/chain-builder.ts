@@ -125,15 +125,27 @@ function resolveEnabledMiddleware(agentConfig: AgentConfig): MiddlewareItemConfi
 }
 
 /**
- * Builds only the post-zone middleware chain (rate-limiter, output-size-limiter,
- * output-injection-detector, untrusted-envelope, etc.) for in-process gateway meta-tools such as
- * `airlock/search_tools` that enforce their own authorization and argument validation.
+ * Builds the middleware chain for in-process gateway meta-tools (such as `airlock/search_tools`)
+ * that perform their own transport-level authorization and argument parsing before entering the
+ * pipeline. Runs configured post-zone middlewares (rate-limiter, untrusted-envelope,
+ * output-injection-detector, canary-token-injector, output-size-limiter, etc.) around
+ * `arg-policy`, configured input detectors, and `hitl-gate` so argument restrictions and detector
+ * or canary escalations are enforced identically to normal tool calls.
  */
-export function buildPostMiddlewareChain(agentConfig: AgentConfig): Middleware {
-  const postUserMiddleware = resolveEnabledMiddleware(agentConfig).filter(
+export function buildInProcessMiddlewareChain(agentConfig: AgentConfig): Middleware {
+  const enabledMiddleware = resolveEnabledMiddleware(agentConfig);
+  const detectors = enabledMiddleware.filter(
+    (m) => CORE_USER_MIDDLEWARE_NAMES.has(m.name) && m.name !== 'schema-validator'
+  );
+  const postUserMiddleware = enabledMiddleware.filter(
     (m) => !CORE_USER_MIDDLEWARE_NAMES.has(m.name)
   );
-  return compose(postUserMiddleware.map((m) => withToolFilter(resolveMiddleware(m), m)));
+  return compose([
+    ...postUserMiddleware.map((m) => withToolFilter(resolveMiddleware(m), m)),
+    argPolicyMiddleware(),
+    ...detectors.map((m) => withToolFilter(resolveMiddleware(m), m)),
+    hitlGateMiddleware(),
+  ]);
 }
 
 /**

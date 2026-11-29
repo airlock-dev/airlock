@@ -209,11 +209,18 @@ function retryInstruction(constraint: ToolArgConstraintConfig): string {
   return 'Retry with one of the allowed values.';
 }
 
-export function evaluateArgPolicy(
+export interface ArgPolicyViolation {
+  /** Agent-facing explanation with retry guidance. */
+  message: string;
+  /** Value-free denial reason safe to persist in `audit.error` even when argument values are redacted. */
+  auditReason: string;
+}
+
+export function evaluateArgPolicyDetailed(
   policy: ToolArgPolicy,
   targetName: string,
   args: Record<string, unknown>
-): string | undefined {
+): ArgPolicyViolation | undefined {
   const entries = Object.entries(policy);
   if (entries.length === 0) return undefined;
 
@@ -225,17 +232,21 @@ export function evaluateArgPolicy(
 
       if (actual === MISSING) {
         if (!required) continue;
-        return (
-          `${displayName} is required by policy for ${targetName}. ` +
-          `Allowed ${displayName}: ${formatAllowed(constraint)}. ${retryInstruction(constraint)}`
-        );
+        return {
+          message:
+            `${displayName} is required by policy for ${targetName}. ` +
+            `Allowed ${displayName}: ${formatAllowed(constraint)}. ${retryInstruction(constraint)}`,
+          auditReason: `Required argument "${displayName}" is missing for ${targetName}.`,
+        };
       }
 
       if (!passesConstraint(actual, constraint)) {
-        return (
-          `${displayName} ${formatValue(actual)} is not permitted for ${targetName}. ` +
-          `Allowed ${displayName}: ${formatAllowed(constraint)}. ${retryInstruction(constraint)}`
-        );
+        return {
+          message:
+            `${displayName} ${formatValue(actual)} is not permitted for ${targetName}. ` +
+            `Allowed ${displayName}: ${formatAllowed(constraint)}. ${retryInstruction(constraint)}`,
+          auditReason: `Argument "${displayName}" is not permitted for ${targetName}.`,
+        };
       }
     }
   }
@@ -243,10 +254,18 @@ export function evaluateArgPolicy(
   return undefined;
 }
 
+export function evaluateArgPolicy(
+  policy: ToolArgPolicy,
+  targetName: string,
+  args: Record<string, unknown>
+): string | undefined {
+  return evaluateArgPolicyDetailed(policy, targetName, args)?.message;
+}
+
 export function argPolicyMiddleware(): Middleware {
   return async (ctx, next) => {
     const policy = resolveArgPolicy(ctx.agentConfig, ctx.toolName);
-    const violation = evaluateArgPolicy(policy, ctx.toolName, ctx.args);
+    const violation = evaluateArgPolicyDetailed(policy, ctx.toolName, ctx.args);
     if (violation) {
       ctx.deps.auditLogger.log({
         agent_id: ctx.agentId,
@@ -254,9 +273,9 @@ export function argPolicyMiddleware(): Middleware {
         tool: ctx.toolName,
         args: JSON.stringify(ctx.args),
         result: 'arg_policy_denied',
-        error: violation,
+        error: violation.auditReason,
       });
-      return violationResponse(violation);
+      return violationResponse(violation.message);
     }
 
     return next();

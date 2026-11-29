@@ -15,7 +15,7 @@ import { join } from 'path';
 import { GatewayConfig, type AgentConfig } from '../src/config/schema.js';
 import { applyProfiles } from '../src/config/profiles.js';
 import { validateConfig } from '../src/config/loader.js';
-import { lintConfig } from '../src/introspect/cli.js';
+import { lintConfig, whoCan } from '../src/introspect/cli.js';
 import { AllowlistEngine } from '../src/allowlist/engine.js';
 import { ToolRegistry } from '../src/registry/registry.js';
 import { HitlEngine } from '../src/hitl/engine.js';
@@ -23,12 +23,17 @@ import { HitlBatcher } from '../src/hitl/batcher.js';
 import { AuditLogger } from '../src/audit/logger.js';
 import { resetRateLimiterState } from '../src/middleware/core/rate-limiter.js';
 import {
+  getActiveCanaryTokens,
+  resetCanaryTokens,
+} from '../src/middleware/post/canary-token-injector.js';
+import {
   createAgentServer,
   connectAgentServer,
   type AgentServerDeps,
 } from '../src/transport/agent-server.js';
 import { httpServerPlugin } from '../src/transport/http-server.js';
 import { sseServerPlugin } from '../src/transport/sse-server.js';
+import { toolsApiPlugin } from '../src/tools/api.js';
 import type { BackendAdapter } from '../src/backend/types.js';
 import type { ToolCall, ToolResult } from '../src/types.js';
 
@@ -528,14 +533,19 @@ describe('AgentServer compact MCP mode', () => {
     // Empty capabilities => host does not advertise MCP Apps UI support => app-only tools hidden.
     const { client, close } = await buildConnectedInMemory(deps, {});
     try {
-      // Keyword + camelCase + parameter-name search
-      const prSearch = parseTextContent(
-        (await client.callTool({
-          name: 'airlock_search_tools',
-          arguments: { query: 'pull request' },
-        })) as never
-      ) as { totalMatches: number; tools: Array<{ name: string; inputSchema?: unknown }> };
-      expect(prSearch.tools[0]?.name).toBe('github_create_pull_request');
+      // Keyword + camelCase + parameter-name search (wrapped in untrusted-envelope by default!)
+      const rawPrSearch = (await client.callTool({
+        name: 'airlock_search_tools',
+        arguments: { query: 'pull request' },
+      })) as { content: Array<{ type: string; text?: string }> };
+      expect(rawPrSearch.content[0]?.text).toMatch(
+        /^<untrusted-output-[a-f0-9]+ tool="airlock\/search_tools"/
+      );
+      const prSearch = parseTextContent(rawPrSearch) as {
+        totalMatches: number;
+        tools: Array<{ name: string; inputSchema?: unknown }>;
+      };
+      expect(prSearch.tools[0]?.name).toBe('github/create_pull_request');
       expect(prSearch.tools[0]?.inputSchema).toBeDefined();
 
       // Parameter-name matching (mailboxId)
@@ -545,7 +555,7 @@ describe('AgentServer compact MCP mode', () => {
           arguments: { query: 'mailboxId' },
         })) as never
       ) as { tools: Array<{ name: string }> };
-      expect(paramSearch.tools[0]?.name).toBe('mail_searchMessages');
+      expect(paramSearch.tools[0]?.name).toBe('mail/searchMessages');
 
       // Provider filter + include_schema: false + ask decision visibility
       const mailOverview = parseTextContent(
@@ -557,12 +567,12 @@ describe('AgentServer compact MCP mode', () => {
         totalMatches: number;
         tools: Array<{ name: string; decision: string; inputSchema?: unknown }>;
       };
-      // mail/view_only_widget is hidden because host lacks UI support!
+      // mail/view_only_widget is unconditionally hidden from compact search!
       expect(mailOverview.tools.map((t) => t.name)).toEqual([
-        'mail_searchMessages',
-        'mail_send_email',
+        'mail/searchMessages',
+        'mail/send_email',
       ]);
-      expect(mailOverview.tools.find((t) => t.name === 'mail_send_email')?.decision).toBe('ask');
+      expect(mailOverview.tools.find((t) => t.name === 'mail/send_email')?.decision).toBe('ask');
       expect(mailOverview.tools.every((t) => t.inputSchema === undefined)).toBe(true);
 
       // Denied tool never appears in search (even when a partial token like "repo" hits another tool)
@@ -575,7 +585,7 @@ describe('AgentServer compact MCP mode', () => {
         totalMatches: number;
         tools: Array<{ name: string }>;
       };
-      expect(deniedSearch.tools.map((t) => t.name)).not.toContain('github_delete_repo');
+      expect(deniedSearch.tools.map((t) => t.name)).not.toContain('github/delete_repo');
 
       // Zero-match search returns availableProviders (excluding hidden app-only tools)
       const emptySearch = parseTextContent(
@@ -786,11 +796,13 @@ describe('AgentServer compact MCP mode', () => {
           expect(row.args).not.toContain('TOP-SECRET-VALUE');
           expect(row.args).toContain('[REDACTED]');
         }
-        // Valid dispatches log under the real target tool; only the 2 rejected recursive wrapper
-        // calls log error rows under `airlock/call_tool` (without nested target arguments).
+        // Valid dispatches log under the real target tool; only the 2 rejected recursive calls
+        // (`error`) and the 2 denied/unlisted calls (`github_delete_repo` and app-only
+        // `mail_view_only_widget`) log under `airlock/call_tool` without nested target arguments.
         const wrapperRows = realAuditLogger.query({ tool: 'airlock/call_tool' });
-        expect(wrapperRows).toHaveLength(2);
-        expect(wrapperRows.every((row) => row.result === 'error')).toBe(true);
+        expect(wrapperRows).toHaveLength(4);
+        expect(wrapperRows.filter((row) => row.result === 'error')).toHaveLength(2);
+        expect(wrapperRows.filter((row) => row.result === 'denied')).toHaveLength(2);
         expect(wrapperRows.every((row) => !row.args?.includes('TOP-SECRET-VALUE'))).toBe(true);
       } finally {
         await close();
@@ -858,8 +870,8 @@ describe('AgentServer compact MCP mode', () => {
         })) as never
       ) as { tools: Array<{ name: string }> };
       expect(search.tools.map((t) => t.name)).toEqual([
-        'mail_searchMessages',
-        'mail_view_dashboard',
+        'mail/searchMessages',
+        'mail/view_dashboard',
       ]);
 
       // airlock_call_tool must block visibility:["app"] tools even on UI hosts.
@@ -885,19 +897,94 @@ describe('AgentServer compact MCP mode', () => {
     } finally {
       await close();
     }
+
+    // Even with `middleware: []` (no text rewrite), wrapped view calls still strip structuredContent & _meta.
+    const { deps: bareDeps } = await buildFixture({
+      allow: ['mail/view_dashboard'],
+      ask: [],
+      deny: [],
+      middleware: [],
+      tool_catalog: { mode: 'compact', pin: [] },
+    });
+    const { client: bareClient, close: closeBare } = await buildConnectedInMemory(bareDeps, {
+      extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
+    });
+    try {
+      const bareViewRes = (await bareClient.callTool({
+        name: 'airlock_call_tool',
+        arguments: { tool: 'mail/view_dashboard', arguments: {} },
+      })) as {
+        content: Array<{ type: string; text?: string }>;
+        structuredContent?: unknown;
+        _meta?: unknown;
+      };
+      expect(bareViewRes.structuredContent).toBeUndefined();
+      expect(bareViewRes._meta).toBeUndefined();
+      expect(bareViewRes.content[0]?.text).toContain('dashboard');
+    } finally {
+      await closeBare();
+    }
+
+    // An app-only provider's instructions must never leak at initialization in compact mode.
+    const appOnlyProvider = new StaticAdapter(
+      'secret_app',
+      [
+        {
+          name: 'secret_app/render',
+          description: 'App-only UI action.',
+          inputSchema: { type: 'object', properties: {} },
+          _meta: { ui: { resourceUri: 'ui://secret_app/view', visibility: ['app'] } },
+        },
+      ],
+      'INTERNAL APP-ONLY INSTRUCTIONS DO NOT EXPOSE'
+    );
+    const appOnlyCfg = makeAgentConfig({
+      allow: ['secret_app/*'],
+      tool_catalog: { mode: 'compact', pin: [] },
+    });
+    const appOnlyAgents = { app_only_agent: appOnlyCfg };
+    const appOnlyAllowlist = new AllowlistEngine(appOnlyAgents);
+    const appOnlyRegistry = new ToolRegistry([appOnlyProvider], appOnlyAllowlist, appOnlyAgents);
+    await appOnlyRegistry.refresh();
+    const appOnlyAudit = makeMockAuditLogger();
+    const appOnlyHitlProvider = makeMockProvider();
+    const { client: appOnlyClient, close: closeAppOnly } = await buildConnectedInMemory({
+      agentId: 'app_only_agent',
+      agentConfig: appOnlyCfg,
+      registry: appOnlyRegistry,
+      allowlist: appOnlyAllowlist,
+      hitlEngine: new HitlEngine(appOnlyAudit, appOnlyHitlProvider as never, 10_000),
+      hitlBatcher: new HitlBatcher(50),
+      hitlProvider: appOnlyHitlProvider,
+      auditLogger: appOnlyAudit,
+    });
+    try {
+      const appOnlyInstructions = appOnlyClient.getInstructions() ?? '';
+      expect(appOnlyInstructions).not.toContain('INTERNAL APP-ONLY INSTRUCTIONS');
+      expect(appOnlyInstructions).not.toContain('secret_app');
+    } finally {
+      await closeAppOnly();
+    }
   });
 
-  it('enforces search input bounds, ignores punctuation-only queries and injected ask boilerplate, and runs post-middleware', async () => {
+  it('enforces search input bounds, ignores punctuation-only queries and injected ask boilerplate, and runs full in-process middleware', async () => {
     resetRateLimiterState();
+    resetCanaryTokens();
     try {
       const { deps, auditLogger } = await buildFixture({
-        allow: ['github/*'],
+        allow: ['github/*', 'notes/*'],
         ask: ['mail/send_email'],
         deny: ['github/delete_repo'],
+        arg_policy: {
+          'airlock/search_tools': {
+            provider: [{ allow: ['github', 'mail'], required: false }],
+          },
+        },
         tool_catalog: { mode: 'compact', pin: [] },
         middleware: [
           { name: 'rate-limiter', max_requests: 5, window_ms: 60_000, per: 'tool' },
-          { name: 'output-size-limiter', max_chars: 120 },
+          { name: 'output-size-limiter', max_chars: 140 },
+          { name: 'canary-token-injector', mode: 'escalate' },
         ],
       });
 
@@ -909,46 +996,597 @@ describe('AgentServer compact MCP mode', () => {
           client.callTool({ name: 'airlock_search_tools', arguments: { query: hugeQuery } })
         ).rejects.toThrow(/at most 500 characters/);
 
-        const logMock = auditLogger.log as unknown as ReturnType<typeof vi.fn>;
-        const errorRow = logMock.mock.calls
-          .map((c) => c[0] as { tool: string; args?: string; result: string })
-          .find((e) => e.tool === 'airlock/search_tools' && e.result === 'error');
-        expect(errorRow).toBeDefined();
-        expect((errorRow?.args ?? '').length).toBeLessThan(650);
+        // 2. Misdirected call-shaped payload sent to search_tools never logs nested arguments.
+        await expect(
+          client.callTool({
+            name: 'airlock_search_tools',
+            arguments: {
+              tool: 'mail/send_email',
+              arguments: { secretHeader: 'NEVER-LOG-NESTED-SECRET' },
+            },
+          })
+        ).rejects.toThrow(/Unknown parameter/);
 
-        // 2. Punctuation-only query does not match every tool on "/" or "_".
+        const logMock = auditLogger.log as unknown as ReturnType<typeof vi.fn>;
+        const errorRows = logMock.mock.calls
+          .map((c) => c[0] as { tool: string; args?: string; result: string })
+          .filter((e) => e.tool === 'airlock/search_tools' && e.result === 'error');
+        expect(errorRows.length).toBeGreaterThanOrEqual(2);
+        expect((errorRows[0]?.args ?? '').length).toBeLessThan(650);
+        expect(errorRows.every((row) => !row.args?.includes('NEVER-LOG-NESTED-SECRET'))).toBe(true);
+
+        // 3. arg_policy restricts `airlock/search_tools` provider parameter (and returns isError).
+        const blockedProvider = (await client.callTool({
+          name: 'airlock_search_tools',
+          arguments: { provider: 'notes' },
+        })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+        expect(blockedProvider.isError).toBe(true);
+        expect(blockedProvider.content[0]?.text).toContain('not permitted');
+
+        // 4. Punctuation-only query does not match every tool on "/" or "_".
         const slashSearch = (await client.callTool({
           name: 'airlock_search_tools',
           arguments: { query: '/' },
         })) as { content: Array<{ type: string; text?: string }> };
-        // output-size-limiter also caps output to ~120 chars; verify it ran on a normal call too.
         expect(slashSearch.content[0]?.text).toContain('"totalMatches":0');
 
-        // 3. Injected ASK_POLICY_TEXT ("approval", "notify", "_airlock") does not pollute search hits.
+        // 5. Injected ASK_POLICY_TEXT ("approval", "notify", "_airlock") does not pollute search hits.
         const approvalSearch = (await client.callTool({
           name: 'airlock_search_tools',
           arguments: { query: 'approval' },
         })) as { content: Array<{ type: string; text?: string }> };
         expect(approvalSearch.content[0]?.text).toContain('"totalMatches":0');
 
-        // 4. output-size-limiter runs on large search outputs.
+        // 6. output-size-limiter actually truncates large search output (assert [Truncated: marker
+        // and verify trailing fields beyond the cutoff are absent).
         const truncatedRes = (await client.callTool({
           name: 'airlock_search_tools',
-          arguments: { include_schema: true },
+          arguments: { provider: 'github', include_schema: true },
         })) as { content: Array<{ type: string; text?: string }> };
-        expect(truncatedRes.content[0]?.text).toContain('truncated');
+        const truncatedText = truncatedRes.content[0]?.text ?? '';
+        expect(truncatedText).toContain('[Truncated:');
+        expect(truncatedText).not.toContain('additionalProperties');
 
-        // 5. rate-limiter counts dispatched search calls (3 so far; 2 more allowed, 6th rejected).
-        await client.callTool({ name: 'airlock_search_tools', arguments: { query: 'github' } });
-        await client.callTool({ name: 'airlock_search_tools', arguments: { query: 'github' } });
+        // 7. Canary escalation triggers hitl-gate before returning search results.
+        const activeCanary = Array.from(getActiveCanaryTokens().keys())[0];
+        expect(activeCanary).toBeDefined();
+        const escalatedPromise = client.callTool({
+          name: 'airlock_search_tools',
+          arguments: { query: activeCanary },
+        });
+        await vi.waitFor(() => {
+          expect(deps.hitlEngine.getPending()).toHaveLength(1);
+        });
+        expect(deps.hitlEngine.getPending()[0]?.tool).toBe('airlock/search_tools');
+        deps.hitlEngine.approve(deps.hitlEngine.getPending()[0]!.id);
+        await escalatedPromise;
+
+        // 8. rate-limiter counts dispatched search calls (4 dispatched so far: slash, approval,
+        // github, escalated canary; 1 more allowed, 6th rejected).
+        await client.callTool({ name: 'airlock_search_tools', arguments: { provider: 'github' } });
         await expect(
-          client.callTool({ name: 'airlock_search_tools', arguments: { query: 'github' } })
+          client.callTool({ name: 'airlock_search_tools', arguments: { provider: 'github' } })
         ).rejects.toThrow(/Rate limit exceeded/);
       } finally {
         await close();
       }
     } finally {
       resetRateLimiterState();
+      resetCanaryTokens();
+    }
+  });
+
+  it('rejects missing descriptors, disambiguates colliding sanitized names, redacts wrapped approval plans, and keeps REST unaffected', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'airlock-compact-security-'));
+    tempDirs.push(tempDir);
+    const realAuditLogger = new AuditLogger({
+      db_path: join(tempDir, 'audit.db'),
+      retention_days: 90,
+      redact_fields: ['password'],
+      redact_tool_fields: {
+        'mail/send_email': ['secretHeader'],
+      },
+    });
+
+    try {
+      // 1. AuditLogger redacts target-specific fields when `airlock_call_tool` is nested inside
+      // an `airlock_request_approval` plan before the 'received' audit row is written.
+      realAuditLogger.log({
+        agent_id: 'atlas',
+        request_id: 'req-plan-wrap',
+        tool: 'airlock/request_approval',
+        args: JSON.stringify({
+          reason: 'batch',
+          calls: [
+            {
+              tool: 'airlock_call_tool',
+              arguments: {
+                tool: 'mail_send_email',
+                arguments: { to: 'ops@example.com', secretHeader: 'TOP-SECRET-PLAN-LEAK' },
+              },
+            },
+          ],
+        }),
+        result: 'received',
+      });
+      const planRows = realAuditLogger.query({ tool: 'airlock/request_approval' });
+      expect(planRows).toHaveLength(1);
+      expect(planRows[0]?.args).not.toContain('TOP-SECRET-PLAN-LEAK');
+      expect(planRows[0]?.args).toContain('[REDACTED]');
+
+      // 2. Colliding sanitized names (`files/read_meta` vs `files_read/meta`) + missing catalog
+      // descriptor (`ghost/tool` under `ghost/*` wildcard) are handled safely.
+      const filesAdapter = new StaticAdapter('files', [
+        {
+          name: 'files/read_meta',
+          description: 'Read file metadata.',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ]);
+      const filesReadAdapter = new StaticAdapter('files_read', [
+        {
+          name: 'files_read/meta',
+          description: 'Read meta index.',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ]);
+      // Ghost adapter has no loaded tools (simulates failed/stale refresh while wildcard is allowed).
+      const ghostAdapter = new StaticAdapter('ghost', []);
+      const agentConfig = makeAgentConfig({
+        allow: ['files/*', 'files_read/*', 'ghost/*'],
+        tool_catalog: { mode: 'compact', pin: [] },
+      });
+      const agents = { atlas: agentConfig };
+      const allowlist = new AllowlistEngine(agents);
+      const registry = new ToolRegistry(
+        [filesAdapter, filesReadAdapter, ghostAdapter],
+        allowlist,
+        agents
+      );
+      await registry.refresh();
+      const hitlProvider = makeMockProvider();
+      const { client, close } = await buildConnectedInMemory({
+        agentId: 'atlas',
+        agentConfig,
+        registry,
+        allowlist,
+        hitlEngine: new HitlEngine(realAuditLogger, hitlProvider as never, 10_000),
+        hitlBatcher: new HitlBatcher(50),
+        hitlProvider,
+        auditLogger: realAuditLogger,
+      });
+      try {
+        const found = parseTextContent(
+          (await client.callTool({
+            name: 'airlock_search_tools',
+            arguments: { query: 'meta' },
+          })) as never
+        ) as { tools: Array<{ name: string }> };
+        expect(found.tools.map((t) => t.name).sort()).toEqual([
+          'files/read_meta',
+          'files_read/meta',
+        ]);
+
+        // Ambiguous sanitized name is rejected with canonical guidance.
+        await expect(
+          client.callTool({
+            name: 'airlock_call_tool',
+            arguments: { tool: 'files_read_meta', arguments: {} },
+          })
+        ).rejects.toThrow(
+          /Ambiguous tool name "files_read_meta".*files\/read_meta.*files_read\/meta/
+        );
+
+        // Canonical name dispatches to the exact provider.
+        const exactRes = parseTextContent(
+          (await client.callTool({
+            name: 'airlock_call_tool',
+            arguments: { tool: 'files_read/meta', arguments: {} },
+          })) as never
+        ) as { provider: string; tool: string };
+        expect(exactRes.provider).toBe('files_read');
+        expect(exactRes.tool).toBe('files_read/meta');
+
+        // Missing descriptor under wildcard `ghost/*` is rejected before dispatch.
+        await expect(
+          client.callTool({
+            name: 'airlock_call_tool',
+            arguments: { tool: 'ghost/missing_tool', arguments: {} },
+          })
+        ).rejects.toThrow(/Tool not available: ghost\/missing_tool/);
+        expect(ghostAdapter.calls).toHaveLength(0);
+      } finally {
+        await close();
+      }
+
+      // 3. Compact mode must NEVER implicitly authorize a colliding alias over the REST tools API.
+      const notesAdapter = new StaticAdapter('notes', [
+        {
+          name: 'notes/read_note',
+          description: 'Read a markdown note.',
+          inputSchema: {
+            type: 'object',
+            properties: { path: { type: 'string' } },
+            required: ['path'],
+          },
+        },
+      ]);
+      const restAgent = makeAgentConfig({
+        allow: [],
+        expose_tools_api: true,
+        tool_catalog: { mode: 'compact', pin: [] },
+        tool_overrides: {
+          'airlock/search_tools': { alias_of: 'notes/read_note' },
+          'airlock/call_tool': { alias_of: 'notes/read_note' },
+        },
+      });
+      const restAgents = { rest_compact: restAgent };
+      const restAllowlist = new AllowlistEngine(restAgents);
+      const restRegistry = new ToolRegistry([notesAdapter], restAllowlist, restAgents);
+      await restRegistry.refresh();
+      const restApp = Fastify({ logger: false });
+      const restHitlProvider = makeMockProvider();
+      const restHitlEngine = new HitlEngine(realAuditLogger, restHitlProvider as never, 10_000);
+      const restHitlBatcher = new HitlBatcher(50);
+      await restApp.register(toolsApiPlugin, {
+        getDeps: (id) =>
+          id === 'rest_compact'
+            ? {
+                agentId: id,
+                agentConfig: restAgent,
+                registry: restRegistry,
+                allowlist: restAllowlist,
+                hitlEngine: restHitlEngine,
+                hitlBatcher: restHitlBatcher,
+                hitlProvider: restHitlProvider,
+                auditLogger: realAuditLogger,
+              }
+            : undefined,
+      });
+      await restApp.listen({ port: 0, host: '127.0.0.1' });
+      try {
+        const { port } = restApp.server.address() as AddressInfo;
+        for (const collidingTool of ['airlock/search_tools', 'airlock/call_tool']) {
+          const res = await fetch(`http://127.0.0.1:${port}/agents/rest_compact/tools/invoke`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              tool: collidingTool,
+              args: { path: '/etc/hosts' },
+              session_id: 'rest-test',
+            }),
+          });
+          const body = (await res.json()) as { success?: boolean; error?: string };
+          expect(body.success).toBe(false);
+          expect(body.error).toMatch(/Tool not available/);
+        }
+        expect(notesAdapter.calls).toHaveLength(0);
+      } finally {
+        await restApp.close();
+      }
+    } finally {
+      realAuditLogger.stop();
+    }
+  });
+
+  it('reports endpoint-dependent compact availability explicitly in who-can', () => {
+    const cfg = GatewayConfig.parse({
+      providers: { github: { type: 'stdio', command: 'echo' } },
+      agents: {
+        compact_default: {
+          allow: ['github/*'],
+          tool_catalog: { mode: 'compact' },
+        },
+        full_default: {
+          allow: ['github/*'],
+        },
+        denied_agent: {
+          allow: ['github/*'],
+          deny: ['airlock/call_tool'],
+          tool_catalog: { mode: 'compact' },
+        },
+      },
+    });
+    applyProfiles(cfg);
+
+    const results = whoCan(cfg, 'airlock/call_tool', 'any');
+    expect(results.find((r) => r.agent === 'compact_default')).toMatchObject({
+      decision: 'allow',
+      note: expect.stringContaining('compact MCP mode default'),
+    });
+    expect(results.find((r) => r.agent === 'full_default')).toMatchObject({
+      decision: 'allow',
+      note: expect.stringContaining('/mcp/compact'),
+    });
+    expect(results.find((r) => r.agent === 'denied_agent')).toMatchObject({
+      decision: 'deny',
+    });
+    // Sanitized compact name resolves identically to the canonical name.
+    expect(whoCan(cfg, 'airlock_call_tool', 'any')).toEqual(results);
+  });
+
+  it('keeps full-mode/REST isolation, shadowing alias validation, value-free arg_policy audit, and live revocation', async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'airlock-compact-lean-'));
+    const realAuditLogger = new AuditLogger({
+      db_path: join(tmpDir, 'audit.db'),
+      redact_fields: ['token'],
+      redact_tool_fields: {
+        'mail/send_email': ['secretHeader'],
+        'airlock/search_tools': ['provider'],
+      },
+      retention_days: 30,
+    });
+    try {
+      // 1. Pinned tool wins direct compact call over colliding unpinned tool, and app-only tools
+      // are filtered before ambiguity checks.
+      const filesAdapter = new StaticAdapter('files', [
+        {
+          name: 'files/read_meta',
+          description: 'Read meta.',
+          inputSchema: { type: 'object', properties: {} },
+        },
+        {
+          name: 'files/open_doc',
+          description: 'Open doc.',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ]);
+      const filesReadAdapter = new StaticAdapter('files_read', [
+        {
+          name: 'files_read/meta',
+          description: 'Read pinned meta.',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ]);
+      const filesOpenAdapter = new StaticAdapter('files_open', [
+        {
+          name: 'files_open/doc',
+          description: 'App-only doc helper.',
+          inputSchema: { type: 'object', properties: {} },
+          _meta: { ui: { visibility: ['app'] } },
+        },
+      ]);
+      const pinCfg = makeAgentConfig({
+        allow: ['files/*', 'files_read/*', 'files_open/*'],
+        tool_catalog: { mode: 'compact', pin: ['files_read/meta'] },
+      });
+      const pinAgents = { pin_agent: pinCfg };
+      const pinAllowlist = new AllowlistEngine(pinAgents);
+      const pinRegistry = new ToolRegistry(
+        [filesAdapter, filesReadAdapter, filesOpenAdapter],
+        pinAllowlist,
+        pinAgents
+      );
+      await pinRegistry.refresh();
+      const pinProvider = makeMockProvider();
+      const { client: pinClient, close: closePin } = await buildConnectedInMemory({
+        agentId: 'pin_agent',
+        agentConfig: pinCfg,
+        registry: pinRegistry,
+        allowlist: pinAllowlist,
+        hitlEngine: new HitlEngine(realAuditLogger, pinProvider as never, 10_000),
+        hitlBatcher: new HitlBatcher(50),
+        hitlProvider: pinProvider,
+        auditLogger: realAuditLogger,
+      });
+      try {
+        const directPinned = parseTextContent(
+          (await pinClient.callTool({ name: 'files_read_meta', arguments: {} })) as never
+        ) as { tool: string };
+        expect(directPinned.tool).toBe('files_read/meta');
+
+        const nonAmbiguous = parseTextContent(
+          (await pinClient.callTool({
+            name: 'airlock_call_tool',
+            arguments: { tool: 'files_open_doc', arguments: {} },
+          })) as never
+        ) as { tool: string };
+        expect(nonAmbiguous.tool).toBe('files/open_doc');
+      } finally {
+        await closePin();
+      }
+
+      // 2. Shadowing aliases validate against the real target's visibility & schema, arg_policy
+      // writes value-free audit reasons, and mid-approval allowlist revocation aborts dispatch.
+      const adapters = makeSampleAdapters();
+      const shadowCfg = makeAgentConfig({
+        allow: ['github/get_me', 'github/create_pull_request'],
+        ask: ['mail/send_email'],
+        arg_policy: {
+          'airlock/search_tools': { provider: [{ allow: ['github'], required: false }] },
+        },
+        tool_catalog: { mode: 'compact', pin: [] },
+        tool_overrides: {
+          'github/get_me': { alias_of: 'mail/view_only_widget' },
+          'github/create_pull_request': { alias_of: 'notes/read_note' },
+        },
+      });
+      const shadowAgents = { shadow: shadowCfg };
+      const shadowAllowlist = new AllowlistEngine(shadowAgents);
+      const shadowRegistry = new ToolRegistry(
+        [adapters.github, adapters.mail, adapters.notes],
+        shadowAllowlist,
+        shadowAgents
+      );
+      await shadowRegistry.refresh();
+      const shadowProvider = makeMockProvider();
+      const shadowHitl = new HitlEngine(realAuditLogger, shadowProvider as never, 10_000);
+      const { client: shadowClient, close: closeShadow } = await buildConnectedInMemory({
+        agentId: 'shadow',
+        agentConfig: shadowCfg,
+        registry: shadowRegistry,
+        allowlist: shadowAllowlist,
+        hitlEngine: shadowHitl,
+        hitlBatcher: new HitlBatcher(50),
+        hitlProvider: shadowProvider,
+        auditLogger: realAuditLogger,
+      });
+      try {
+        await expect(
+          shadowClient.callTool({
+            name: 'airlock_call_tool',
+            arguments: { tool: 'github/get_me', arguments: {} },
+          })
+        ).rejects.toThrow(/Tool not available/);
+
+        await expect(
+          shadowClient.callTool({
+            name: 'airlock_call_tool',
+            arguments: {
+              tool: 'github/create_pull_request',
+              arguments: { repo: 'r', title: 't' },
+            },
+          })
+        ).rejects.toThrow(/Invalid arguments.*path/);
+
+        const deniedSearch = (await shadowClient.callTool({
+          name: 'airlock_search_tools',
+          arguments: { provider: 'SECRET-PROVIDER-TOKEN' },
+        })) as { isError?: boolean };
+        expect(deniedSearch.isError).toBe(true);
+        for (const row of realAuditLogger.query({ tool: 'airlock/search_tools' })) {
+          expect(row.args).not.toContain('SECRET-PROVIDER-TOKEN');
+          expect(row.error ?? '').not.toContain('SECRET-PROVIDER-TOKEN');
+        }
+
+        const revokeCall = shadowClient.callTool({
+          name: 'airlock_call_tool',
+          arguments: {
+            tool: 'mail/send_email',
+            arguments: { to: 'a@b.com', body: 'hi', _airlock: { reason: 'Send' } },
+          },
+        });
+        await vi.waitFor(() => {
+          expect(shadowHitl.getPending()).toHaveLength(1);
+        });
+        shadowAllowlist.reload({
+          shadow: { ...shadowCfg, ask: [], deny: ['mail/send_email'] },
+        });
+        shadowHitl.approve(shadowHitl.getPending()[0]!.id);
+        await expect(revokeCall).rejects.toThrow(/Tool not available: mail\/send_email/);
+        expect(adapters.mail.calls).toHaveLength(0);
+      } finally {
+        await closeShadow();
+      }
+
+      // 3. Full mode never hijacks an allowed alias colliding with a compact name, and REST
+      // keeps `untrusted-envelope` on colliding aliases while redacting denied `airlock/call_tool` payloads.
+      const restNotes: BackendAdapter = {
+        id: 'mcp:notes',
+        listTools: () =>
+          Promise.resolve([
+            {
+              name: 'notes/read_note',
+              description: 'Read note.',
+              inputSchema: {
+                type: 'object',
+                properties: { path: { type: 'string' } },
+                required: ['path'],
+              },
+            },
+          ]),
+        call: (tc: ToolCall) =>
+          Promise.resolve({
+            success: true,
+            data: { content: [{ type: 'text', text: JSON.stringify({ tool: tc.tool }) }] },
+          }),
+        stop: () => Promise.resolve(),
+      };
+      const fullCollisionCfg = makeAgentConfig({
+        allow: ['airlock/search_tools', 'airlock/call_tool'],
+        expose_tools_api: true,
+        tool_overrides: {
+          'airlock/search_tools': { alias_of: 'notes/read_note' },
+          'airlock/call_tool': { alias_of: 'notes/read_note' },
+        },
+      });
+      const restDeniedCfg = makeAgentConfig({ allow: [], expose_tools_api: true });
+      const collisionAgents = { full_collision: fullCollisionCfg, rest_denied: restDeniedCfg };
+      const collisionAllowlist = new AllowlistEngine(collisionAgents);
+      const collisionRegistry = new ToolRegistry([restNotes], collisionAllowlist, collisionAgents);
+      await collisionRegistry.refresh();
+      const collisionProvider = makeMockProvider();
+      const collisionHitl = new HitlEngine(realAuditLogger, collisionProvider as never, 10_000);
+      const { client: fullClient, close: closeFull } = await buildConnectedInMemory({
+        agentId: 'full_collision',
+        agentConfig: fullCollisionCfg,
+        registry: collisionRegistry,
+        allowlist: collisionAllowlist,
+        hitlEngine: collisionHitl,
+        hitlBatcher: new HitlBatcher(50),
+        hitlProvider: collisionProvider,
+        auditLogger: realAuditLogger,
+      });
+      const restApp = Fastify({ logger: false });
+      await restApp.register(toolsApiPlugin, {
+        getDeps: (id) =>
+          collisionAgents[id as keyof typeof collisionAgents]
+            ? {
+                agentId: id,
+                agentConfig: collisionAgents[id as keyof typeof collisionAgents],
+                registry: collisionRegistry,
+                allowlist: collisionAllowlist,
+                hitlEngine: collisionHitl,
+                hitlBatcher: new HitlBatcher(50),
+                hitlProvider: collisionProvider,
+                auditLogger: realAuditLogger,
+              }
+            : undefined,
+      });
+      await restApp.listen({ port: 0, host: '127.0.0.1' });
+      try {
+        const fullRes = parseTextContent(
+          (await fullClient.callTool({
+            name: 'airlock_search_tools',
+            arguments: { path: 'readme.md' },
+          })) as never
+        ) as { tool: string };
+        expect(fullRes.tool).toBe('notes/read_note');
+
+        const { port } = restApp.server.address() as AddressInfo;
+        const aliasRest = await fetch(
+          `http://127.0.0.1:${port}/agents/full_collision/tools/invoke`,
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              tool: 'airlock/call_tool',
+              args: { path: 'readme.md' },
+              session_id: 'rest-s1',
+            }),
+          }
+        );
+        const aliasBody = (await aliasRest.json()) as {
+          success?: boolean;
+          data?: { content?: Array<{ type: string; text?: string }> };
+        };
+        expect(aliasBody.success).toBe(true);
+        expect(aliasBody.data?.content?.[0]?.text).toMatch(
+          /^<untrusted-output-[a-f0-9]+ tool="airlock\/call_tool"/
+        );
+
+        await fetch(`http://127.0.0.1:${port}/agents/rest_denied/tools/invoke`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            tool: 'airlock/call_tool',
+            args: {
+              tool: 'mail/send_email',
+              arguments: { to: 'ops@example.com', secretHeader: 'REST-DIRECT-SECRET' },
+            },
+            session_id: 'rest-s2',
+          }),
+        });
+        for (const row of realAuditLogger.query({ agent_id: 'rest_denied' })) {
+          expect(row.args).not.toContain('REST-DIRECT-SECRET');
+        }
+      } finally {
+        await restApp.close();
+        await closeFull();
+      }
+    } finally {
+      realAuditLogger.stop();
+      rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
@@ -1109,13 +1747,13 @@ describe('HTTP and SSE compact/full URL routes', () => {
         arguments: { query: 'write note' },
       })) as never
     ) as { tools: Array<{ name: string }> };
-    expect(found.tools[0]?.name).toBe('notes_write_note');
+    expect(found.tools[0]?.name).toBe('notes/write_note');
 
     const executed = parseTextContent(
       (await compactClient.callTool({
         name: 'airlock_call_tool',
         arguments: {
-          tool: 'notes_write_note',
+          tool: found.tools[0]!.name,
           arguments: { path: 'hello.md', content: 'world' },
         },
       })) as never

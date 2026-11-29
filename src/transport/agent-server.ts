@@ -9,7 +9,10 @@ import type { AuditLogger } from '../audit/logger.js';
 import type { AgentConfig, SecurityConfig, ToolCatalogMode } from '../config/schema.js';
 import type { UploadStore } from '../uploads/store.js';
 import type { Middleware, ToolCallContext } from '../middleware/types.js';
-import { buildMiddlewareChain, buildPostMiddlewareChain } from '../middleware/chain-builder.js';
+import {
+  buildInProcessMiddlewareChain,
+  buildMiddlewareChain,
+} from '../middleware/chain-builder.js';
 import { markDispatched } from '../middleware/core/execute.js';
 import { deliveredResult } from '../middleware/response.js';
 import type { EventService } from '../events/service.js';
@@ -147,10 +150,10 @@ export function createAgentServer(deps: AgentServerDeps): Server {
   // agent from getting a session.
   let instructions: string | undefined;
   try {
-    const baseInstructions = registry.getInstructionsFor(agentId);
     if (compactMode) {
-      // Exclude visibility:["app"] tools from model-facing provider counts so app-only tools and
-      // app-only providers never leak into model context.
+      // Exclude visibility:["app"] tools from both provider instructions and model-facing provider
+      // counts so app-only tools and app-only providers never leak into model context.
+      const baseInstructions = registry.getInstructionsFor(agentId, { excludeAppOnly: true });
       const modelVisibleTools = registry
         .getFilteredWithDecisions(agentId)
         .filter((entry) => !isAppOnlyTool(entry.tool));
@@ -159,7 +162,7 @@ export function createAgentServer(deps: AgentServerDeps): Server {
         allowCall: isCompactToolAllowed(AIRLOCK_CALL_TOOL_TOOL),
       });
     } else {
-      instructions = baseInstructions;
+      instructions = registry.getInstructionsFor(agentId);
     }
   } catch (err) {
     log.debug({ agentId, err }, 'Failed to build server instructions');
@@ -268,7 +271,7 @@ export function createAgentServer(deps: AgentServerDeps): Server {
       deps.requestHost;
 
     const agentConfig = getConfig();
-    const compactTool = canonicalCompactToolName(sanitizedName);
+    const compactTool = compactMode ? canonicalCompactToolName(sanitizedName) : undefined;
     const viaCompactCallTool = compactTool === AIRLOCK_CALL_TOOL_TOOL;
 
     if (compactTool) {
@@ -281,16 +284,7 @@ export function createAgentServer(deps: AgentServerDeps): Server {
                   ? request.params.arguments.tool.slice(0, 256)
                   : undefined,
             }
-          : isRecord(request.params.arguments)
-            ? Object.fromEntries(
-                Object.entries(request.params.arguments)
-                  .slice(0, 10)
-                  .map(([k, v]) => [
-                    k,
-                    typeof v === 'string' && v.length > 500 ? `${v.slice(0, 500)}…` : v,
-                  ])
-              )
-            : {};
+          : safeSearchAuditArgs(request.params.arguments);
 
       if (!isCompactToolAllowed(compactTool)) {
         auditLogger.log({
@@ -322,12 +316,24 @@ export function createAgentServer(deps: AgentServerDeps): Server {
           throw err;
         }
 
+        const normalizedSearchArgs: Record<string, unknown> = {
+          ...(searchParams.query !== undefined ? { query: searchParams.query } : {}),
+          ...(searchParams.provider !== undefined ? { provider: searchParams.provider } : {}),
+          ...(isRecord(request.params.arguments) && request.params.arguments.limit !== undefined
+            ? { limit: searchParams.limit }
+            : {}),
+          ...(isRecord(request.params.arguments) &&
+          request.params.arguments.include_schema !== undefined
+            ? { include_schema: searchParams.includeSchema }
+            : {}),
+        };
+
         const searchCtx: ToolCallContext = {
           callId: generateId(),
           agentId,
           agentConfig,
           toolName: AIRLOCK_SEARCH_TOOLS_TOOL,
-          args: rawArgs,
+          args: normalizedSearchArgs,
           meta: {
             mcpRequestMeta: requestMeta,
             ...(downstreamSessionId !== undefined ? { downstreamSessionId } : {}),
@@ -351,15 +357,16 @@ export function createAgentServer(deps: AgentServerDeps): Server {
           agent_id: agentId,
           request_id: searchCtx.callId,
           tool: AIRLOCK_SEARCH_TOOLS_TOOL,
-          args: JSON.stringify(rawArgs),
+          args: JSON.stringify(normalizedSearchArgs),
           result: 'received',
         });
 
-        // Run configured post-zone middlewares (rate-limiter, output-size-limiter,
-        // output-injection-detector, etc.) around catalog search so it shares the same protections
-        // as `airlock/list_provider_tools`.
-        const postChain = buildPostMiddlewareChain(agentConfig);
-        const searchResponse = await postChain(searchCtx, () => {
+        // Run configured post-zone middlewares (rate-limiter, untrusted-envelope,
+        // output-size-limiter, output-injection-detector, canary-token-injector, etc.) around
+        // arg-policy, input detectors, and hitl-gate so argument restrictions and detector or
+        // canary escalations are enforced identically to normal tool calls.
+        const searchChain = buildInProcessMiddlewareChain(agentConfig);
+        const searchResponse = await searchChain(searchCtx, () => {
           markDispatched(searchCtx);
           // Unconditionally exclude MCP Apps visibility:["app"] tools: search returns plain JSON
           // text straight into model context, where the host cannot strip app-only descriptors.
@@ -372,12 +379,21 @@ export function createAgentServer(deps: AgentServerDeps): Server {
             agent_id: agentId,
             request_id: searchCtx.callId,
             tool: AIRLOCK_SEARCH_TOOLS_TOOL,
-            args: JSON.stringify(rawArgs),
+            args: JSON.stringify(normalizedSearchArgs),
             result: 'success',
             duration_ms: Date.now() - searchCtx.startedAt,
           });
           return Promise.resolve({ result: searchResult, text, metadata: {} });
         });
+        const deliveredSearch = deliveredResult(searchResponse) as
+          | Record<string, unknown>
+          | undefined;
+        if (deliveredSearch && Array.isArray(deliveredSearch.content)) {
+          return {
+            content: deliveredSearch.content as ContentBlock[],
+            ...(deliveredSearch.isError ? { isError: true } : {}),
+          };
+        }
         return {
           content: [{ type: 'text', text: searchResponse.text }],
         };
@@ -406,28 +422,84 @@ export function createAgentServer(deps: AgentServerDeps): Server {
 
     // Reverse-map sanitized name back to the internal namespaced name so that
     // allowlist patterns ("provider/*") and the registry both work correctly.
+    // Filter out app-only tools BEFORE building ambiguity candidate lists so hidden app-only
+    // tool names are never disclosed in ambiguity errors.
     const allTools = registry.getFiltered(agentId);
-    const match =
-      allTools.find((t) => t.name === sanitizedName) ??
-      allTools.find((t) => sanitizeToolName(t.name) === sanitizedName);
-    const toolName = match?.name ?? sanitizedName;
-    // A view-only tool hidden from a host that renders no views is not callable through it either:
-    // the spec has hosts reject such calls, and a host that cannot render views will not.
-    // Calls routed through `airlock/call_tool` come from the model (never an MCP Apps view iframe),
-    // so app-only tools are unconditionally blocked through `airlock/call_tool` regardless of host UI support.
-    if (match && isAppOnlyTool(match) && (viaCompactCallTool || uiSupport(reqCtx) === false)) {
+    const hideAppOnly = viaCompactCallTool || uiSupport(reqCtx) === false;
+    const callableTools = hideAppOnly ? allTools.filter((t) => !isAppOnlyTool(t)) : allTools;
+    let match: (typeof allTools)[number] | undefined;
+
+    if (compactMode && !viaCompactCallTool) {
+      const pinnedMatches = filterPinnedTools(
+        callableTools,
+        agentConfig.tool_catalog?.pin ?? []
+      ).filter((t) => t.name === sanitizedName || sanitizeToolName(t.name) === sanitizedName);
+      if (pinnedMatches.length === 1) {
+        match = pinnedMatches[0];
+      }
+    }
+
+    if (!match) {
+      match = callableTools.find((t) => t.name === sanitizedName);
+    }
+    if (!match) {
+      const sanitizedMatches = callableTools.filter(
+        (t) => sanitizeToolName(t.name) === sanitizedName
+      );
+      if (viaCompactCallTool && sanitizedMatches.length > 1) {
+        const candidates = sanitizedMatches.map((t) => t.name).sort();
+        const message = `Ambiguous tool name "${sanitizedName}". Use the canonical name instead: ${candidates.join(', ')}.`;
+        auditLogger.log({
+          agent_id: agentId,
+          request_id: generateId(),
+          tool: AIRLOCK_CALL_TOOL_TOOL,
+          args: JSON.stringify({ tool: sanitizedName.slice(0, 256) }),
+          result: 'error',
+          error: message,
+        });
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, message);
+      }
+      match = sanitizedMatches[0];
+    }
+
+    // Wrapped `airlock/call_tool` calls require a visible, non-app-only descriptor from the
+    // current catalog so a stale/failed refresh or hidden app-only target can never dispatch.
+    if (viaCompactCallTool && !match) {
       auditLogger.log({
         agent_id: agentId,
         request_id: generateId(),
-        tool: match.name,
-        args: JSON.stringify(rawArgs),
+        tool: AIRLOCK_CALL_TOOL_TOOL,
+        args: JSON.stringify({ tool: sanitizedName.slice(0, 256) }),
         result: 'denied',
       });
       throw new ProtocolError(
         ProtocolErrorCode.InvalidRequest,
-        `Tool not available: ${match.name}`
+        `Tool not available: ${sanitizedName}`
       );
     }
+
+    // A view-only tool hidden from a host that renders no views is not callable through it either:
+    // the spec has hosts reject such calls, and a host that cannot render views will not.
+    if (!match && hideAppOnly) {
+      const hiddenAppOnly =
+        allTools.find((t) => t.name === sanitizedName && isAppOnlyTool(t)) ??
+        allTools.find((t) => sanitizeToolName(t.name) === sanitizedName && isAppOnlyTool(t));
+      if (hiddenAppOnly) {
+        auditLogger.log({
+          agent_id: agentId,
+          request_id: generateId(),
+          tool: hiddenAppOnly.name,
+          args: JSON.stringify(rawArgs),
+          result: 'denied',
+        });
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidRequest,
+          `Tool not available: ${hiddenAppOnly.name}`
+        );
+      }
+    }
+
+    const toolName = match?.name ?? sanitizedName;
     const args = rawArgs;
     const chain = staticChain ?? buildMiddlewareChain(agentConfig);
 
@@ -483,9 +555,16 @@ export function createAgentServer(deps: AgentServerDeps): Server {
     }) as Record<string, unknown> | undefined;
     const meta = viewResultMeta(result?._meta);
     if (result && Array.isArray(result.content)) {
+      // Even when no response middleware rewrote text (e.g. `middleware: []`), never pass raw
+      // view `structuredContent` through `airlock/call_tool` since no view renders for the wrapper.
+      const stripViewStructured = viaCompactCallTool && hasView;
+      const content =
+        stripViewStructured && result.content.length === 0 && response.text
+          ? ([{ type: 'text', text: response.text }] as ContentBlock[])
+          : (result.content as ContentBlock[]);
       return {
-        content: result.content as ContentBlock[],
-        ...(result.structuredContent !== undefined
+        content,
+        ...(!stripViewStructured && result.structuredContent !== undefined
           ? { structuredContent: result.structuredContent as Record<string, unknown> }
           : {}),
         ...(result.isError ? { isError: true } : {}),
@@ -606,6 +685,33 @@ function anySignal(...signals: Array<AbortSignal | undefined>): AbortSignal | un
   const present = signals.filter((s): s is AbortSignal => s !== undefined);
   if (present.length <= 1) return present[0];
   return AbortSignal.any(present);
+}
+
+const SAFE_SEARCH_SCALAR_KEYS = new Set(['query', 'provider', 'limit', 'include_schema']);
+
+/**
+ * Extract only recognized scalar search fields for rejected-call audit rows so a misdirected
+ * tool-call payload (with nested `arguments`) never writes unredacted target fields to `audit.db`.
+ */
+function safeSearchAuditArgs(raw: unknown): Record<string, unknown> {
+  if (!isRecord(raw)) return {};
+  const out: Record<string, unknown> = {};
+  const unexpectedKeys: string[] = [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (!SAFE_SEARCH_SCALAR_KEYS.has(key)) {
+      if (unexpectedKeys.length < 10) unexpectedKeys.push(key.slice(0, 64));
+      continue;
+    }
+    if (typeof value === 'string') {
+      out[key] = value.length > 500 ? `${value.slice(0, 500)}…` : value;
+    } else if (typeof value === 'number' || typeof value === 'boolean' || value === null) {
+      out[key] = value;
+    } else {
+      out[key] = '[invalid]';
+    }
+  }
+  if (unexpectedKeys.length > 0) out.unexpectedKeys = unexpectedKeys;
+  return out;
 }
 
 export async function connectAgentServer(server: Server, transport: Transport): Promise<void> {

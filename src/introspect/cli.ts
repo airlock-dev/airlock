@@ -4,6 +4,7 @@ import {
   AIRLOCK_STATUS_TOOL,
   isAirlockCompactTool,
 } from '../airlock/tools.js';
+import { canonicalCompactToolName } from '../transport/compact-catalog.js';
 import { AllowlistEngine, type DetailedDecision } from '../allowlist/engine.js';
 import { matches } from '../allowlist/pattern.js';
 import { loadConfigDetailed, type Config, type ConfigDiagnostic } from '../config/loader.js';
@@ -246,10 +247,31 @@ export function whoCan(
   agent: string;
   decision: DetailedDecision;
   match?: { pattern: string };
+  note?: string;
 }[] {
   const engine = new AllowlistEngine(config.agents);
+  const compactCanonical = canonicalCompactToolName(query);
+  const evalTarget = compactCanonical ?? query;
   return Object.keys(config.agents)
-    .map((agent) => ({ agent, ...engine.evaluateDetailed(agent, query) }))
+    .map((agent) => {
+      const evaluation = engine.evaluateDetailed(agent, evalTarget);
+      if (!compactCanonical) {
+        return { agent, ...evaluation };
+      }
+      if (evaluation.decision === 'deny' || evaluation.decision === 'ask') {
+        return { agent, ...evaluation };
+      }
+      const isCompactDefault = config.agents[agent]?.tool_catalog?.mode === 'compact';
+      const note = isCompactDefault
+        ? 'compact MCP mode default; unavailable in full mode'
+        : 'compact MCP endpoints only (/mcp/compact, /sse/compact, --compact); unavailable in full mode';
+      return {
+        agent,
+        ...evaluation,
+        decision: 'allow' as const,
+        note,
+      };
+    })
     .filter(
       (entry) =>
         level === 'any' ||
@@ -950,12 +972,17 @@ function formatTree(nodes: AgentPermissionExplanation['extendsTree'], indent = '
 function formatWhoCan(payload: {
   query: string;
   level: PermissionLevel;
-  agents: { agent: string; decision: DetailedDecision; match?: { pattern: string } }[];
+  agents: {
+    agent: string;
+    decision: DetailedDecision;
+    match?: { pattern: string };
+    note?: string;
+  }[];
 }): string {
   const lines = [`Tool: ${payload.query}`];
   for (const agent of payload.agents) {
     lines.push(
-      `  - ${agent.agent}: ${agent.decision}${agent.match ? ` via ${agent.match.pattern}` : ''}`
+      `  - ${agent.agent}: ${agent.decision}${agent.match ? ` via ${agent.match.pattern}` : ''}${agent.note ? ` (${agent.note})` : ''}`
     );
   }
   if (payload.agents.length === 0) lines.push('  (none)');

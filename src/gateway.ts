@@ -650,9 +650,10 @@ export class Gateway {
     this.updateRequestSecurity(newConfig);
     this.hitlEngine.setTimeoutMs(newConfig.approvals.timeout_ms);
     this.hitlEngine.configure(engineOptionsFromConfig(newConfig, () => this.config));
-    // Apply allowlist, per-agent upload revocations, and event-stream revocation immediately —
-    // do not wait for slow upstream pool reconnects before cutting off revoked agents or tickets.
+    // Apply allowlist, registry agent/alias map, per-agent upload revocations, and event-stream
+    // revocation immediately — do not wait for slow upstream pool reconnects.
     this.allowlist.reload(newConfig.agents);
+    this.registry.reloadAgents(newConfig.agents, getProviderInstructions(newConfig.providers));
     for (const agentId of this.downstreamSessionIds.keys()) {
       if (!(agentId in newConfig.agents)) {
         this.downstreamSessionIds.delete(agentId);
@@ -668,7 +669,6 @@ export class Gateway {
     );
     if (reloadEpoch !== this.reloadEpoch) return;
     this.credentialHealth.reload(getCredentialProbes(newConfig.providers), changedMcpIds);
-    this.registry.reloadAgents(newConfig.agents, getProviderInstructions(newConfig.providers));
     // Rebuild adapters to pick up new CLIs/APIs and upload settings
     const adapters = this.buildAdapters();
     this.registry.setAdapters(adapters);

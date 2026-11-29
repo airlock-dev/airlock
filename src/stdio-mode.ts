@@ -332,9 +332,10 @@ export async function runStdioMode(
     hitlEngine.setTimeoutMs(newConfig.approvals.timeout_ms);
     hitlEngine.configure(engineOptionsFromConfig(newConfig, getConfig));
     updateManagementRequestSecurity(newConfig, managementRequestSecurity);
-    // Apply allowlist, per-agent upload revocations, and event-stream revocation immediately
-    // before waiting on slow provider-pool reconnects.
+    // Apply allowlist, registry agent/alias map, per-agent upload revocations, and event-stream
+    // revocation immediately before waiting on slow provider-pool reconnects.
     allowlist.reload(newConfig.agents);
+    registry.reloadAgents(newConfig.agents, getProviderInstructions(newConfig.providers));
     uploadStore.reconcileAgents(newConfig.agents);
     if (!newConfig.uploads?.enabled) {
       const closing = uploadApp;
@@ -358,7 +359,6 @@ export async function runStdioMode(
       )
       .then(async () => {
         if (myEpoch !== reloadEpoch || shuttingDown || cleanedUp) return;
-        registry.reloadAgents(newConfig.agents, getProviderInstructions(newConfig.providers));
         const newAdapters = buildAdapters(newConfig, pool, {
           uploadStore,
           airlock: airlockDeps(),

@@ -30,6 +30,21 @@ export function wasDispatched(ctx: ToolCallContext): boolean {
 export function executeMiddleware(): Middleware {
   return async (ctx, _next): Promise<ToolCallResponse> => {
     const { registry, auditLogger } = ctx.deps;
+    // Re-check live allowlist permission right before dispatch so revoking a permission or
+    // removing an agent while a call is parked on HITL approval cannot still execute.
+    if (ctx.deps.allowlist?.evaluate?.(ctx.agentId, ctx.toolName) === 'deny') {
+      auditLogger.log({
+        agent_id: ctx.agentId,
+        request_id: ctx.callId,
+        tool: ctx.toolName,
+        args: serializeAuditArgs(ctx.args, ctx.meta),
+        result: 'denied',
+      });
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidRequest,
+        `Tool not available: ${ctx.toolName}`
+      );
+    }
     const limits = resolveLimits(ctx.agentConfig.limits, ctx.deps.securityConfig?.limits);
 
     // Per-agent execution concurrency cap — one agent cannot monopolize the upstream pool /

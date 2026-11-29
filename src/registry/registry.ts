@@ -143,9 +143,14 @@ export class ToolRegistry {
    * tools should not be told how to use Railway. Returns undefined when there is nothing to say,
    * so the gateway omits the field entirely rather than advertising an empty string.
    */
-  getInstructionsFor(agentId: string): string | undefined {
+  getInstructionsFor(
+    agentId: string,
+    options: { excludeAppOnly?: boolean } = {}
+  ): string | undefined {
     const visibleProviders = new Set(
-      this.getFilteredWithDecisions(agentId).map((entry) => entry.providerId)
+      this.getFilteredWithDecisions(agentId)
+        .filter((entry) => !(options.excludeAppOnly && isAppOnlyTool(entry.tool)))
+        .map((entry) => entry.providerId)
     );
 
     const sections: string[] = [];
@@ -176,6 +181,10 @@ export class ToolRegistry {
 
     const filtered = this.cachedTools
       .map((t): AgentVisibleTool | undefined => {
+        // When an alias overrides an existing canonical tool name, skip the shadowed upstream
+        // descriptor here so the alias loop below emits the single descriptor carrying the real
+        // alias target's schema, visibility metadata, and resolvedName.
+        if (overrides[t.name]?.alias_of) return undefined;
         const decision = this.allowlist.evaluate(agentId, t.name);
         if (decision === 'deny') return undefined;
         return {

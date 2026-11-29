@@ -126,12 +126,13 @@ In compact mode:
 - Server `instructions` include a concise list of the agent's visible providers and tool counts so
   the model immediately knows what to search for.
 - `airlock_search_tools` searches only tools visible under this agent's allowlist (denied tools and
-  app-only MCP Apps tools are omitted) and returns matching descriptions and input schemas.
+  app-only MCP Apps tools are omitted) and returns canonical `provider/tool` names, descriptions,
+  and input schemas.
 - `airlock_call_tool` dispatches directly into the full Airlock middleware pipeline — allowlist,
   argument policy, schema validation, staged uploads, sandbox, human approvals (including
   `_airlock.reason` and `airlock_request_approval` plans), and audit redaction all enforce against
   the real target tool name. Direct `tools/call` requests for non-pinned allowed tools continue to
-  work too.
+  work too. Ambiguous sanitized names are rejected in favor of canonical `provider/tool` names.
 
 Compact mode is strictly presentation-only: a URL suffix never widens permissions.
 

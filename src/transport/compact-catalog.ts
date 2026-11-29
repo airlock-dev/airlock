@@ -19,7 +19,7 @@ const MAX_QUERY_TOKENS = 20;
 export const COMPACT_SEARCH_TOOL_DESCRIPTOR: Tool = {
   name: AIRLOCK_SEARCH_TOOLS_TOOL,
   description:
-    'Search this agent’s Airlock-visible tools by keyword or provider. Returns matching tool names, policy decisions (allow or ask), descriptions, and input schemas so you can invoke them with airlock_call_tool. Denied tools are omitted.',
+    'Search this agent’s Airlock-visible tools by keyword or provider. Returns canonical tool names ("provider/tool"), policy decisions (allow or ask), descriptions, and input schemas so you can invoke them unambiguously with airlock_call_tool. Denied tools are omitted.',
   annotations: {
     readOnlyHint: true,
     idempotentHint: true,
@@ -65,7 +65,7 @@ export const COMPACT_CALL_TOOL_DESCRIPTOR: Tool = {
       tool: {
         type: 'string',
         description:
-          'Tool name returned by airlock_search_tools (either sanitized "provider_tool" or canonical "provider/tool").',
+          'Canonical tool name returned by airlock_search_tools (e.g. "github/create_pull_request"). Unambiguous sanitized names ("github_create_pull_request") are also accepted.',
       },
       arguments: {
         type: 'object',
@@ -300,8 +300,11 @@ export function searchVisibleTools(
   }
 
   const sliced = ranked.slice(0, params.limit);
+  // Return the canonical `provider/tool` identifier so tools whose sanitized names collide
+  // (e.g. `files/read_meta` and `files_read/meta`) remain unambiguous when passed to
+  // `airlock_call_tool` or `airlock_request_approval`.
   const tools: SearchToolsMatch[] = sliced.map((entry) => ({
-    name: sanitizeToolName(entry.tool.name),
+    name: entry.tool.name,
     provider: entry.providerId,
     decision: entry.decision,
     ...(entry.tool.title ? { title: entry.tool.title } : {}),
