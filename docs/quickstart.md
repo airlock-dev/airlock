@@ -11,16 +11,16 @@ Requires Node.js 22 or newer.
 npm install -g airlock-bot
 ```
 
-## Download the starter config
+## Create the starter config
 
 ```bash
-curl -fsSL -o airlock.yaml \
-  https://raw.githubusercontent.com/airlock-dev/airlock/main/examples/airlock.yaml
-
+airlock init
 airlock config check --config airlock.yaml
 ```
 
-The checked-in [`examples/airlock.yaml`](https://github.com/airlock-dev/airlock/blob/main/examples/airlock.yaml)
+Running bare `airlock` (without `--config` or `--agent`) also auto-creates
+`./airlock.yaml` on first launch if no config file exists yet. The bundled
+[`examples/airlock.yaml`](https://github.com/airlock-dev/airlock/blob/main/examples/airlock.yaml)
 uses only the built-in HTTP and exec providers, so it starts without API keys
 or another MCP server. Its command and domain policies fail closed: safe
 read-only operations are allowed, mutating operations require approval, and

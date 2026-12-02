@@ -17,9 +17,34 @@ export function getStarterConfigContent(): string {
     throw new Error(`Bundled starter config not found at ${starterPath}`);
   }
   const raw = readFileSync(starterPath, 'utf-8');
+  // Keep in sync with the top `$schema=` comment in `examples/airlock.yaml`.
   return raw.replace(
     /^# yaml-language-server: \$schema=\.\.\/schema\.json$/m,
     `# yaml-language-server: $schema=${PUBLIC_SCHEMA_URL}`
+  );
+}
+
+export interface AutoInitCheckInput {
+  allowAutoInit: boolean;
+  explicitConfig: boolean;
+  agent?: string;
+  runtimeOnly?: boolean;
+  configExists: boolean;
+}
+
+/**
+ * Only bare interactive `airlock` (no subcommand, no `--agent`, no `--config`,
+ * not `runtimeOnly`) should auto-create `./airlock.yaml` when missing.
+ * Stdio (`--agent`), `gateway`, `serve`, and explicit `--config` paths fail
+ * closed so a wrong working directory never silently applies a starter policy.
+ */
+export function shouldAutoCreateStarterConfig(input: AutoInitCheckInput): boolean {
+  return (
+    input.allowAutoInit &&
+    !input.explicitConfig &&
+    !input.agent &&
+    !input.runtimeOnly &&
+    !input.configExists
   );
 }
 
@@ -33,12 +58,20 @@ export function ensureStarterConfig(
   options: { force?: boolean } = {}
 ): EnsureStarterResult {
   const resolved = resolve(targetPath);
-  if (existsSync(resolved) && !options.force) {
-    return { created: false, path: targetPath };
-  }
   mkdirSync(dirname(resolved), { recursive: true });
-  writeFileSync(resolved, getStarterConfigContent(), { encoding: 'utf-8', mode: 0o644 });
-  return { created: true, path: targetPath };
+  try {
+    writeFileSync(resolved, getStarterConfigContent(), {
+      encoding: 'utf-8',
+      mode: 0o644,
+      flag: options.force ? 'w' : 'wx',
+    });
+    return { created: true, path: targetPath };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+      return { created: false, path: targetPath };
+    }
+    throw err;
+  }
 }
 
 export function runInit(argv: string[]): void {
@@ -64,15 +97,21 @@ Options:
   -f, --force           Overwrite an existing file
   -h, --help            Show this help message
 `);
-    process.exit(0);
+    return;
+  }
+
+  if (positionals.length > 1) {
+    throw new Error('Too many arguments. Pass at most one output path.');
+  }
+  if (values.output && positionals[0]) {
+    throw new Error('Pass either a positional path or --output, not both.');
   }
 
   const targetPath = values.output ?? positionals[0] ?? './airlock.yaml';
   const result = ensureStarterConfig(targetPath, { force: values.force });
 
   if (!result.created) {
-    console.error(`${targetPath} already exists. Pass --force to overwrite.`);
-    process.exit(1);
+    throw new Error(`${targetPath} already exists. Pass --force to overwrite.`);
   }
 
   console.log(`✓ Created starter config at ${targetPath} (no secrets required)

@@ -50,15 +50,13 @@ npm install -g airlock-bot
 ## Quick start
 
 ```bash
-# 1. Download the no-secret starter config
-curl -fsSL -o airlock.yaml \
-  https://raw.githubusercontent.com/airlock-dev/airlock/main/examples/airlock.yaml
+# 1. Start the gateway (:4111) + Command Center (:4112)
+#    Auto-creates a no-secret ./airlock.yaml on first run
+npx airlock-bot
 
-# 2. Validate it locally
+# Or scaffold & validate the starter config first
+npx airlock-bot init
 npx airlock-bot config check --config airlock.yaml
-
-# 3. Start the streamable HTTP + SSE gateway on 127.0.0.1:4111
-npx airlock-bot --config airlock.yaml
 
 # Or connect a local MCP client over stdio
 npx airlock-bot --agent claude-code --config airlock.yaml
