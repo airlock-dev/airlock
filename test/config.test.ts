@@ -1428,6 +1428,67 @@ agents:
     );
   });
 
+  it('warns on wildcard keys in agent arg_policy, profile arg_policy, and arg_dimensions.bindings', () => {
+    const yaml = `
+providers:
+  github: builtin
+value_sets:
+  acme_repos:
+    - acme/web
+arg_dimensions:
+  github_repo:
+    bindings:
+      "github/*": repo
+profiles:
+  developer:
+    arg_policy:
+      "github/*":
+        repo:
+          glob_allow: ["acme/*"]
+agents:
+  dev:
+    extends:
+      - developer
+    arg_scope:
+      github_repo: acme_repos
+    allow:
+      - "github/create_pull_request"
+    arg_policy:
+      "github/create_*":
+        repo:
+          glob_allow: ["acme/*"]
+      "github/create_pull_request":
+        repo:
+          glob_allow: ["acme/*"]
+`;
+    const path = join(dir, 'gateway.yaml');
+    writeFileSync(path, yaml);
+
+    const result = loadConfigDetailed(path);
+    const wildcardWarns = result.diagnostics.filter(
+      (d) => d.level === 'warn' && d.message.includes('wildcard')
+    );
+
+    expect(wildcardWarns).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          level: 'warn',
+          agent: 'dev',
+          message: expect.stringContaining('agents.dev.arg_policy key "github/create_*"'),
+        }),
+        expect.objectContaining({
+          level: 'warn',
+          message: expect.stringContaining('profiles.developer.arg_policy key "github/*"'),
+        }),
+        expect.objectContaining({
+          level: 'warn',
+          message: expect.stringContaining('arg_dimensions.github_repo.bindings key "github/*"'),
+        }),
+      ])
+    );
+    expect(wildcardWarns).toHaveLength(3);
+  });
+
   it('errors when a declared arg_scope resolves to no effective constraints', () => {
     const yaml = `
 providers:

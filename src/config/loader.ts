@@ -124,7 +124,7 @@ export function loadConfigDetailed(
   }
 
   if (!diagnostics.some((diagnostic) => diagnostic.level === 'error')) {
-    diagnostics.push(...validateConfig(result.data));
+    diagnostics.push(...validateConfig(result.data, { postProfileResolution: true }));
     diagnostics.push(...validateEffectiveArgRestrictions(rawConfig, result.data));
   }
 
@@ -178,7 +178,11 @@ export function loadConfig(path: string, options: LoadConfigOptions = {}): Confi
   return result.config;
 }
 
-export function validateConfig(config: Config): ConfigDiagnostic[] {
+export function validateConfig(
+  config: Config,
+  options?: { postProfileResolution?: boolean }
+): ConfigDiagnostic[] {
+  const warnWildcardArgPolicyKeys = !options?.postProfileResolution;
   const diagnostics: ConfigDiagnostic[] = [];
   const providerNames = new Set(Object.keys(config.providers));
   const knownToolNamespaces = new Set([
@@ -528,7 +532,9 @@ export function validateConfig(config: Config): ConfigDiagnostic[] {
       ...validateArgScopeRefs(config, agent.arg_scope, `agents.${agentId}.arg_scope`, agentId)
     );
     diagnostics.push(
-      ...validateArgPolicyRefs(config, agent.arg_policy, `agents.${agentId}.arg_policy`, agentId)
+      ...validateArgPolicyRefs(config, agent.arg_policy, `agents.${agentId}.arg_policy`, agentId, {
+        warnWildcardKeys: warnWildcardArgPolicyKeys,
+      })
     );
     diagnostics.push(
       ...validateArgPolicyRefs(
@@ -743,7 +749,13 @@ export function validateConfig(config: Config): ConfigDiagnostic[] {
       ...validateArgScopeRefs(config, profile.arg_scope, `profiles.${profileId}.arg_scope`)
     );
     diagnostics.push(
-      ...validateArgPolicyRefs(config, profile.arg_policy, `profiles.${profileId}.arg_policy`)
+      ...validateArgPolicyRefs(
+        config,
+        profile.arg_policy,
+        `profiles.${profileId}.arg_policy`,
+        undefined,
+        { warnWildcardKeys: warnWildcardArgPolicyKeys }
+      )
     );
     diagnostics.push(
       ...validateArgPolicyRefs(
@@ -857,12 +869,22 @@ function validateArgPolicyRefs(
   config: Config,
   argPolicy: Config['agents'][string]['arg_policy'],
   location: string,
-  agent?: string
+  agent?: string,
+  options?: { warnWildcardKeys?: boolean }
 ): ConfigDiagnostic[] {
   const diagnostics: ConfigDiagnostic[] = [];
   if (!argPolicy) return diagnostics;
 
   for (const [toolName, toolPolicy] of Object.entries(argPolicy)) {
+    if (options?.warnWildcardKeys && toolName.includes('*')) {
+      diagnostics.push({
+        level: 'warn',
+        ...(agent ? { agent } : {}),
+        message: `${location} key "${toolName}" contains a wildcard, which will never match.`,
+        suggestion:
+          'Use exact tool names (e.g. "github/create_pull_request"), or use arg_dimensions + arg_scope to bind a constraint across multiple tools.',
+      });
+    }
     for (const [argName, constraints] of Object.entries(toolPolicy)) {
       for (const constraint of constraints) {
         const valueSetName = constraint.in ?? constraint.glob_in ?? constraint.each_in;
@@ -894,6 +916,16 @@ function validateRawArgDimensionUsage(config: Config): ConfigDiagnostic[] {
         suggestion:
           'Add at least one tool-to-argument binding, or remove the dimension so arg_scope cannot resolve to a no-op.',
       });
+    }
+    for (const toolName of Object.keys(dimension.bindings)) {
+      if (toolName.includes('*')) {
+        diagnostics.push({
+          level: 'warn',
+          message: `arg_dimensions.${dimensionName}.bindings key "${toolName}" contains a wildcard, which will never match.`,
+          suggestion:
+            'List each exact tool name (e.g. "github/create_pull_request") as its own binding entry.',
+        });
+      }
     }
   }
 
