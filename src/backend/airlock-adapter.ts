@@ -18,6 +18,7 @@ import {
   AIRLOCK_REQUEST_APPROVAL_TOOL,
   AIRLOCK_STATUS_TOOL,
   isAirlockApprovalTool,
+  isAirlockCompactTool,
   isAirlockTool,
   isAirlockUploadTool,
 } from '../airlock/tools.js';
@@ -366,11 +367,10 @@ export class AirlockBackendAdapter implements BackendAdapter {
       ) {
         return { success: false, error: `calls[${index}].arguments must be an object` };
       }
-      const entry = visible.find(
-        (candidate) =>
-          candidate.tool.name === tool || sanitizeToolName(candidate.tool.name) === tool
-      );
-      if (!entry || isAirlockTool(entry.tool.name)) {
+      const entry =
+        visible.find((candidate) => candidate.tool.name === tool) ??
+        visible.find((candidate) => sanitizeToolName(candidate.tool.name) === tool);
+      if (!entry || isAirlockTool(entry.tool.name) || isAirlockCompactTool(entry.tool.name)) {
         return { success: false, error: `calls[${index}]: tool not available: ${tool}` };
       }
 

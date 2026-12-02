@@ -5,6 +5,7 @@ import { toNodeHandler, type NodeMcpRequestHandler } from '@modelcontextprotocol
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { createAgentServer } from './agent-server.js';
 import type { AgentServerDeps } from './agent-server.js';
+import type { ToolCatalogMode } from '../config/schema.js';
 import { validateHttpEventRoutingHeaders } from '../events/service.js';
 import { childLogger } from '../util/logger.js';
 import {
@@ -46,15 +47,16 @@ export async function httpServerPlugin(
     getRequestSecurity?: () => RequestSecurityOptions;
   }
 ): Promise<void> {
-  // One SDK handler per agent profile, created on first use. The handler holds no per-client state
-  // (only the subscriptions/listen bus), so caching it is safe across config reloads: the factory
-  // reads live deps on every request.
+  // One SDK handler per (agent profile, catalog mode override), created on first use. The handler
+  // holds no per-client state (only the subscriptions/listen bus), so caching it is safe across
+  // config reloads: the factory reads live deps on every request.
   const handlers = new Map<string, { handler: McpHttpHandler; node: NodeMcpRequestHandler }>();
   const shutdownAc = new AbortController();
   const activeResponses = new Set<ServerResponse>();
 
-  function handlerFor(profileId: string): NodeMcpRequestHandler {
-    const existing = handlers.get(profileId);
+  function handlerFor(profileId: string, toolCatalogMode?: ToolCatalogMode): NodeMcpRequestHandler {
+    const cacheKey = `${profileId}:${toolCatalogMode ?? 'default'}`;
+    const existing = handlers.get(cacheKey);
     if (existing) return existing.node;
 
     const handler = createMcpHandler(
@@ -67,6 +69,7 @@ export async function httpServerPlugin(
           ...deps,
           era: reqCtx.era,
           signal: shutdownAc.signal,
+          ...(toolCatalogMode ? { toolCatalogMode } : {}),
           ...(resolveSessionId
             ? { resolveSessionId: (id: string) => resolveSessionId(profileId, id) }
             : {}),
@@ -102,7 +105,7 @@ export async function httpServerPlugin(
     const node = toNodeHandler(wrappedHandler, {
       onerror: (err) => log.error({ profileId, err }, 'MCP node adapter error'),
     });
-    handlers.set(profileId, { handler, node });
+    handlers.set(cacheKey, { handler, node });
     return node;
   }
 
@@ -152,7 +155,11 @@ export async function httpServerPlugin(
     });
   }
 
-  async function handleMcpRequest(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  async function handleMcpRequest(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    toolCatalogMode?: ToolCatalogMode
+  ): Promise<void> {
     const { profileId } = request.params as { profileId: string };
 
     const deps = opts.getDeps(profileId);
@@ -162,7 +169,7 @@ export async function httpServerPlugin(
 
     if (!checkAgentAuth(request, reply, deps)) return;
 
-    const node = handlerFor(profileId);
+    const node = handlerFor(profileId, toolCatalogMode);
 
     // Hand off raw Node.js req/res — Fastify must not touch the response after this.
     reply.hijack();
@@ -178,6 +185,7 @@ export async function httpServerPlugin(
       reqId,
       httpMethod: request.method,
       ...(typeof mcpMethod === 'string' ? { mcpMethod } : {}),
+      ...(toolCatalogMode ? { toolCatalogMode } : {}),
     };
     const startedAt = Date.now();
     activeResponses.add(reply.raw);
@@ -190,7 +198,15 @@ export async function httpServerPlugin(
     }
   }
 
-  app.post('/agents/:profileId/mcp', handleMcpRequest);
-  app.get('/agents/:profileId/mcp', handleMcpRequest);
-  app.delete('/agents/:profileId/mcp', handleMcpRequest);
+  function registerMcpRoutes(path: string, toolCatalogMode?: ToolCatalogMode): void {
+    const handler = (request: FastifyRequest, reply: FastifyReply) =>
+      handleMcpRequest(request, reply, toolCatalogMode);
+    app.post(path, handler);
+    app.get(path, handler);
+    app.delete(path, handler);
+  }
+
+  registerMcpRoutes('/agents/:profileId/mcp');
+  registerMcpRoutes('/agents/:profileId/mcp/compact', 'compact');
+  registerMcpRoutes('/agents/:profileId/mcp/full', 'full');
 }

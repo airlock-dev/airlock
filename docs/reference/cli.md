@@ -10,7 +10,10 @@ airlock --config airlock.yaml
 
 `airlock serve --config airlock.yaml` is an explicit alias for the same
 combined mode. The data-plane endpoints are
-`/agents/:agentId/mcp` (streamable HTTP) and `/agents/:agentId/sse` (SSE).
+`/agents/:agentId/mcp` (streamable HTTP) and `/agents/:agentId/sse` (SSE),
+with optional `/compact` and `/full` suffixes (for example
+`/agents/:agentId/mcp/compact`) to override an agent's `tool_catalog.mode` per
+connection.
 
 The streamable HTTP endpoint is stateless: it speaks MCP 2026-07-28 to clients that send the
 per-request envelope and serves 2025-era clients without issuing an `Mcp-Session-Id`, so there is
@@ -74,7 +77,10 @@ Lean mode with no HTTP data-plane server. Only connects to MCP providers the age
 
 ```bash
 airlock --agent claude-code --config airlock.yaml
+airlock --agent claude-code --config airlock.yaml --compact
 ```
+
+Pass `--compact` to advertise only `tool_catalog.pin` tools plus `airlock_search_tools` and `airlock_call_tool` in `tools/list`, or `--full` to force the full tool catalog even when the agent configures `tool_catalog.mode: compact`.
 
 When `uploads.enabled: true` is configured, stdio mode opens an optional ephemeral loopback HTTP listener (`127.0.0.1:<random-port>`) serving only single-use presigned upload and download routes so staged file uploads work locally too (dynamically bound or closed on config reload). See [File Uploads](/guides/file-uploads).
 
@@ -443,9 +449,11 @@ the plugin without rerunning setup. After linking, it prints restart steps
 
 ## Common flags
 
-| Flag             | Description                       |
-| ---------------- | --------------------------------- |
-| `--config`, `-c` | Path to airlock.yaml config file  |
-| `--agent`, `-a`  | Agent name for stdio mode         |
-| `--pretty`       | Human-friendly colored log output |
-| `--help`         | Print help                        |
+| Flag             | Description                                                 |
+| ---------------- | ----------------------------------------------------------- |
+| `--config`, `-c` | Path to airlock.yaml config file                            |
+| `--agent`, `-a`  | Agent name for stdio mode                                   |
+| `--compact`      | Use compact MCP tool catalog mode in stdio mode (`--agent`) |
+| `--full`         | Force full MCP tool catalog mode in stdio mode (`--agent`)  |
+| `--pretty`       | Human-friendly colored log output                           |
+| `--help`         | Print help                                                  |

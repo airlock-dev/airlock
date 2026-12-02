@@ -2,7 +2,7 @@ import { AuditDb } from './db.js';
 import { redactFields } from './redactor.js';
 import type { ApprovalGrantEntry, AuditEntry, HitlQueueEntry, MobileDeviceEntry } from './db.js';
 import type { AuditConfig } from '../config/schema.js';
-import { AIRLOCK_REQUEST_APPROVAL_TOOL } from '../airlock/tools.js';
+import { AIRLOCK_CALL_TOOL_TOOL, AIRLOCK_REQUEST_APPROVAL_TOOL } from '../airlock/tools.js';
 import { sanitizeToolName } from '../util/tool-name.js';
 
 type AgentAliasMap = Record<string, { tool_overrides?: Record<string, { alias_of?: string }> }>;
@@ -102,7 +102,7 @@ export class AuditLogger {
     if (!tool || !redacted || typeof redacted !== 'object') return redacted;
     const tools = Array.isArray(tool) ? tool : [tool];
     for (const candidate of tools) {
-      this.redactToolFields(candidate, redacted, agentId);
+      this.redactPlannedCall(candidate, redacted, agentId);
     }
     if (
       tools.some(
@@ -120,11 +120,31 @@ export class AuditLogger {
           args: callArgs,
         } = call as Record<string, unknown>;
         if (typeof callTool !== 'string') continue;
-        this.redactToolFields(callTool, inputs, agentId);
-        this.redactToolFields(callTool, callArgs, agentId);
+        this.redactPlannedCall(callTool, inputs, agentId);
+        this.redactPlannedCall(callTool, callArgs, agentId);
       }
     }
     return redacted;
+  }
+
+  private redactPlannedCall(tool: string, args: unknown, agentId?: string, depth = 0): void {
+    this.redactToolFields(tool, args, agentId);
+    // Also redact inner target args if a caller mistakenly nested `airlock/call_tool` inside an
+    // approval plan, so the 'received' audit row never stores unredacted target fields before the
+    // adapter rejects the plan.
+    if (
+      depth < 4 &&
+      (tool === AIRLOCK_CALL_TOOL_TOOL || tool === sanitizeToolName(AIRLOCK_CALL_TOOL_TOOL)) &&
+      args &&
+      typeof args === 'object' &&
+      !Array.isArray(args)
+    ) {
+      const wrapped = args as Record<string, unknown>;
+      if (typeof wrapped.tool === 'string') {
+        this.redactPlannedCall(wrapped.tool, wrapped.arguments, agentId, depth + 1);
+        this.redactPlannedCall(wrapped.tool, wrapped.args, agentId, depth + 1);
+      }
+    }
   }
 
   private fieldsForTool(tool: string): Set<string> | undefined {

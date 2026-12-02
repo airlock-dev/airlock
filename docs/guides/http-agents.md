@@ -109,7 +109,45 @@ Put the id in the URL instead:
 https://gateway.example/agents/my-agent/mcp?session=laptop-1
 ```
 
+## Compact tool catalog mode (`/mcp/compact`)
+
+Broad agents with access to many providers can otherwise dump hundreds of JSON schemas into
+`tools/list` on every turn. Connect to the compact endpoint to keep `tools/list` tiny without
+splitting the agent profile:
+
+```
+http://<gateway-host>:4111/agents/<agent>/mcp/compact
+```
+
+In compact mode:
+
+- `tools/list` advertises only tools matching the agent's `tool_catalog.pin` patterns plus two
+  discovery/execution meta-tools: `airlock_search_tools` and `airlock_call_tool`.
+- Server `instructions` include a concise list of the agent's visible providers and tool counts so
+  the model immediately knows what to search for.
+- `airlock_search_tools` searches only tools visible under this agent's allowlist (denied tools and
+  app-only MCP Apps tools are omitted) and returns canonical `provider/tool` names, descriptions,
+  and input schemas.
+- `airlock_call_tool` dispatches directly into the full Airlock middleware pipeline — allowlist,
+  argument policy, schema validation, staged uploads, sandbox, human approvals (including
+  `_airlock.reason` and `airlock_request_approval` plans), and audit redaction all enforce against
+  the real target tool name. Direct `tools/call` requests for non-pinned allowed tools continue to
+  work too. Ambiguous sanitized names are rejected in favor of canonical `provider/tool` names.
+
+Compact mode is strictly presentation-only: a URL suffix never widens permissions.
+
+You can set the default per agent or profile in `airlock.yaml` (`tool_catalog.mode: compact` and
+`tool_catalog.pin`), and override it per connection from the URL:
+
+- `/agents/<agent>/mcp` — uses the agent's configured `tool_catalog.mode` (default `full`)
+- `/agents/<agent>/mcp/compact` — forces compact mode
+- `/agents/<agent>/mcp/full` — forces full mode (even if the agent defaults to `compact` in YAML)
+
+The legacy SSE endpoint supports the same overrides: `/agents/<agent>/sse/compact` and
+`/agents/<agent>/sse/full`.
+
 ## stdio mode
 
 With `airlock --agent <name>` over stdio, each process is one session automatically; no
-configuration is needed.
+configuration is needed. Pass `--compact` or `--full` to override the agent's `tool_catalog.mode`
+for that stdio connection.

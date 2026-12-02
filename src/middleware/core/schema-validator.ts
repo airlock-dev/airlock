@@ -88,7 +88,7 @@ export function schemaValidatorMiddleware(): Middleware {
       ctx.agentConfig.tool_overrides?.[ctx.toolName]?.alias_of ??
       ctx.toolName;
     const tool =
-      tools.find((t) => t.name === ctx.toolName) ?? tools.find((t) => t.name === resolvedToolName);
+      tools.find((t) => t.name === resolvedToolName) ?? tools.find((t) => t.name === ctx.toolName);
     if (!tool?.inputSchema) return next();
 
     const validate = compileSchemaValidator(tool.inputSchema);

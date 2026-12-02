@@ -95,6 +95,59 @@ const DEFAULT_MIDDLEWARE: MiddlewareItemConfig[] = [
   { name: 'output-injection-detector', mode: 'detect', enabled: true },
 ];
 
+const CORE_USER_MIDDLEWARE_NAMES = new Set([
+  'injection-detector',
+  'sensitivity-classifier',
+  'schema-validator',
+]);
+
+function resolveEnabledMiddleware(agentConfig: AgentConfig): MiddlewareItemConfig[] {
+  const userMiddleware = agentConfig.middleware;
+
+  // undefined  → defaults (schema-validator, untrusted-envelope, output-injection-detector)
+  // []         → bare pipeline, no middlewares at all
+  // [items...] → defaults + user items; use `enabled: false` to disable a default
+  if (userMiddleware === undefined) {
+    return DEFAULT_MIDDLEWARE;
+  }
+  if (userMiddleware.length === 0) {
+    return [];
+  }
+
+  const disabledNames = new Set(
+    userMiddleware.filter((m) => m.enabled === false).map((m) => m.name)
+  );
+  const userNames = new Set(userMiddleware.map((m) => m.name));
+  const defaults = DEFAULT_MIDDLEWARE.filter(
+    (m) => !disabledNames.has(m.name) && !userNames.has(m.name)
+  );
+  return [...defaults, ...userMiddleware.filter((m) => m.enabled !== false)];
+}
+
+/**
+ * Builds the middleware chain for in-process gateway meta-tools (such as `airlock/search_tools`)
+ * that perform their own transport-level authorization and argument parsing before entering the
+ * pipeline. Runs configured post-zone middlewares (rate-limiter, untrusted-envelope,
+ * output-injection-detector, canary-token-injector, output-size-limiter, etc.) around
+ * `arg-policy`, configured input detectors, and `hitl-gate` so argument restrictions and detector
+ * or canary escalations are enforced identically to normal tool calls.
+ */
+export function buildInProcessMiddlewareChain(agentConfig: AgentConfig): Middleware {
+  const enabledMiddleware = resolveEnabledMiddleware(agentConfig);
+  const detectors = enabledMiddleware.filter(
+    (m) => CORE_USER_MIDDLEWARE_NAMES.has(m.name) && m.name !== 'schema-validator'
+  );
+  const postUserMiddleware = enabledMiddleware.filter(
+    (m) => !CORE_USER_MIDDLEWARE_NAMES.has(m.name)
+  );
+  return compose([
+    ...postUserMiddleware.map((m) => withToolFilter(resolveMiddleware(m), m)),
+    argPolicyMiddleware(),
+    ...detectors.map((m) => withToolFilter(resolveMiddleware(m), m)),
+    hitlGateMiddleware(),
+  ]);
+}
+
 /**
  * Builds the complete middleware chain for an agent.
  *
@@ -108,32 +161,15 @@ const DEFAULT_MIDDLEWARE: MiddlewareItemConfig[] = [
  * are included unless explicitly disabled via `enabled: false`.
  */
 export function buildMiddlewareChain(agentConfig: AgentConfig): Middleware {
-  const userMiddleware = agentConfig.middleware;
-
-  // undefined  → defaults (schema-validator, untrusted-envelope, output-injection-detector)
-  // []         → bare pipeline, no middlewares at all
-  // [items...] → defaults + user items; use `enabled: false` to disable a default
-  let enabledMiddleware: MiddlewareItemConfig[];
-
-  if (userMiddleware === undefined) {
-    enabledMiddleware = DEFAULT_MIDDLEWARE;
-  } else if (userMiddleware.length === 0) {
-    enabledMiddleware = [];
-  } else {
-    const disabledNames = new Set(
-      userMiddleware.filter((m) => m.enabled === false).map((m) => m.name)
-    );
-    const userNames = new Set(userMiddleware.map((m) => m.name));
-    const defaults = DEFAULT_MIDDLEWARE.filter(
-      (m) => !disabledNames.has(m.name) && !userNames.has(m.name)
-    );
-    enabledMiddleware = [...defaults, ...userMiddleware.filter((m) => m.enabled !== false)];
-  }
+  const enabledMiddleware = resolveEnabledMiddleware(agentConfig);
 
   // Separate core-zone middleware (detectors + schema-validator) from post middlewares
-  const coreNames = new Set(['injection-detector', 'sensitivity-classifier', 'schema-validator']);
-  const coreUserMiddleware = enabledMiddleware.filter((m) => coreNames.has(m.name));
-  const postUserMiddleware = enabledMiddleware.filter((m) => !coreNames.has(m.name));
+  const coreUserMiddleware = enabledMiddleware.filter((m) =>
+    CORE_USER_MIDDLEWARE_NAMES.has(m.name)
+  );
+  const postUserMiddleware = enabledMiddleware.filter(
+    (m) => !CORE_USER_MIDDLEWARE_NAMES.has(m.name)
+  );
 
   // Extract schema-validator separately — it runs before detectors
   const schemaValidators = coreUserMiddleware.filter((m) => m.name === 'schema-validator');
