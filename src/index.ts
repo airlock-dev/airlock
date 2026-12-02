@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { existsSync } from 'fs';
 import { parseArgs } from 'util';
 import { loadConfig } from './config/loader.js';
 import { ConfigWatcher } from './config/watcher.js';
@@ -10,13 +11,21 @@ import { runCommandCenter, runConfigureWeb, runDashboard } from './configure-web
 import { runConfigureCli } from './configure-cli/cli.js';
 import { runIntrospection } from './introspect/cli.js';
 import { runSetupOpenclaw } from './setup-openclaw/cli.js';
+import { runInit, ensureStarterConfig, shouldAutoCreateStarterConfig } from './init/cli.js';
 import { runOAuthCli } from './pool/oauth-cli.js';
 import { logger } from './util/logger.js';
 import { SHUTDOWN_FORCE_EXIT_MS } from './pool/oauth-refresh.js';
 
 // Handle subcommands before parseArgs
 const subcommand = process.argv[2];
-if (subcommand === 'discover') {
+if (subcommand === 'init') {
+  try {
+    runInit(process.argv.slice(3));
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
+} else if (subcommand === 'discover') {
   runDiscover(process.argv.slice(3)).catch((err) => {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
@@ -42,9 +51,9 @@ if (subcommand === 'discover') {
     process.exit(1);
   });
 } else if (subcommand === 'gateway') {
-  runGateway(process.argv.slice(3), { runtimeOnly: true });
+  runGateway(process.argv.slice(3), { runtimeOnly: true, allowAutoInit: false });
 } else if (subcommand === 'serve') {
-  runGateway(process.argv.slice(3));
+  runGateway(process.argv.slice(3), { allowAutoInit: false });
 } else if (subcommand === 'configure-cli') {
   runConfigureCli(process.argv.slice(3)).catch((err) => {
     console.error(err instanceof Error ? err.message : String(err));
@@ -74,14 +83,17 @@ if (subcommand === 'discover') {
     process.exit(1);
   });
 } else {
-  runGateway(process.argv.slice(2));
+  runGateway(process.argv.slice(2), { allowAutoInit: true });
 }
 
-function runGateway(argv: string[], options: { runtimeOnly?: boolean } = {}): void {
+function runGateway(
+  argv: string[],
+  options: { runtimeOnly?: boolean; allowAutoInit?: boolean } = {}
+): void {
   const { values } = parseArgs({
     args: argv,
     options: {
-      config: { type: 'string', short: 'c', default: './airlock.yaml' },
+      config: { type: 'string', short: 'c' },
       agent: { type: 'string', short: 'a' },
       compact: { type: 'boolean', default: false },
       full: { type: 'boolean', default: false },
@@ -97,6 +109,7 @@ airlock — permissions-aware MCP gateway
 
 Usage:
   airlock [options]
+  airlock init [path] [options]
   airlock gateway [options]
   airlock dashboard [options]
   airlock serve [options]
@@ -122,6 +135,7 @@ Options:
   -h, --help             Show this help message
 
 Subcommands:
+  init                   Create a minimal, no-secret starter airlock.yaml
   run                    Browser command center for provider health and permissions
   gateway                MCP/runtime gateway only; disables in-process dashboard provider
   dashboard              Standalone admin dashboard for a remote gateway
@@ -189,7 +203,20 @@ Examples:
       );
     }
 
+    const explicitConfig = values.config !== undefined;
     const configPath = values.config ?? './airlock.yaml';
+    if (
+      shouldAutoCreateStarterConfig({
+        allowAutoInit: Boolean(options.allowAutoInit),
+        explicitConfig,
+        agent: values.agent,
+        runtimeOnly: options.runtimeOnly,
+        configExists: existsSync(configPath),
+      })
+    ) {
+      ensureStarterConfig(configPath);
+      logger.info({ path: configPath }, 'Created starter config (no secrets required)');
+    }
     const config = loadConfig(configPath);
 
     if (values.agent) {

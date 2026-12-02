@@ -1,11 +1,56 @@
 import { defineConfig } from 'vitepress';
 
+const SITE_URL = 'https://docs.airlock.bot';
+const OG_IMAGE_URL = `${SITE_URL}/og-image.png`;
+const OG_IMAGE_ALT = 'Airlock Documentation — Permissions-aware MCP gateway for AI agents';
+const DEFAULT_TITLE = 'Airlock — Documentation';
+const DEFAULT_DESCRIPTION =
+  'Permissions-aware MCP gateway for AI agents. Quickstart, policy concepts, approvals, OS sandboxing, middleware pipeline, and YAML configuration reference.';
+
 export default defineConfig({
   title: 'Airlock',
-  description: 'Permissions-aware MCP gateway for AI agents',
+  description: DEFAULT_DESCRIPTION,
   cleanUrls: true,
   lastUpdated: true,
-  head: [['link', { rel: 'icon', href: '/favicon.png', type: 'image/png' }]],
+  head: [
+    ['link', { rel: 'icon', href: '/favicon.png', type: 'image/png' }],
+    ['meta', { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#0a0a0b' }],
+    ['meta', { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#ffffff' }],
+    ['meta', { property: 'og:type', content: 'website' }],
+    ['meta', { property: 'og:site_name', content: 'Airlock Docs' }],
+    ['meta', { property: 'og:image', content: OG_IMAGE_URL }],
+    ['meta', { property: 'og:image:width', content: '1600' }],
+    ['meta', { property: 'og:image:height', content: '900' }],
+    ['meta', { property: 'og:image:type', content: 'image/png' }],
+    ['meta', { property: 'og:image:alt', content: OG_IMAGE_ALT }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ['meta', { name: 'twitter:image', content: OG_IMAGE_URL }],
+    ['meta', { name: 'twitter:image:alt', content: OG_IMAGE_ALT }],
+  ],
+  transformHead({ pageData }) {
+    const title =
+      pageData.title && pageData.title !== 'Airlock'
+        ? `${pageData.title} | Airlock`
+        : DEFAULT_TITLE;
+    const description = pageData.description || DEFAULT_DESCRIPTION;
+    const isNestedIndex =
+      /(?:^|\/)index\.md$/.test(pageData.relativePath) && pageData.relativePath !== 'index.md';
+    const relativePath = pageData.relativePath
+      .replace(/(?:^|\/)index\.md$/, '')
+      .replace(/\.md$/, '');
+    const pageUrl = relativePath
+      ? `${SITE_URL}/${relativePath}${isNestedIndex ? '/' : ''}`
+      : `${SITE_URL}/`;
+
+    return [
+      ['link', { rel: 'canonical', href: pageUrl }],
+      ['meta', { property: 'og:url', content: pageUrl }],
+      ['meta', { property: 'og:title', content: title }],
+      ['meta', { property: 'og:description', content: description }],
+      ['meta', { name: 'twitter:title', content: title }],
+      ['meta', { name: 'twitter:description', content: description }],
+    ];
+  },
   themeConfig: {
     siteTitle: 'Airlock',
     logo: '/favicon.png',
