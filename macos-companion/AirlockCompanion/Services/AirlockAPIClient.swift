@@ -65,6 +65,7 @@ final class AirlockAPIClient: Sendable {
     static let denyReason = "Denied from macOS companion"
 
     private let connection: DashboardConnection
+    private let session: URLSession = DashboardConnection.ephemeralSession
 
     init(baseURL: String = Constants.defaultDashboardURL, bearerToken: String? = nil) {
         self.connection = DashboardConnection(baseURL: baseURL, bearerToken: bearerToken)
@@ -105,7 +106,7 @@ final class AirlockAPIClient: Sendable {
     }
 
     func grants() async throws -> [ApprovalGrant] {
-        let (data, response) = try await URLSession.shared.data(for: makeGrantsRequest())
+        let (data, response) = try await session.data(for: makeGrantsRequest())
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         // Older gateways have no grants route.
         if http.statusCode == 404 { return [] }
@@ -121,7 +122,7 @@ final class AirlockAPIClient: Sendable {
 
     func pendingApprovals() async throws -> [ApprovalRequest] {
         let request = try makePendingRequest()
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
 
         guard let httpResponse = response as? HTTPURLResponse,
               (200...299).contains(httpResponse.statusCode)
@@ -134,7 +135,7 @@ final class AirlockAPIClient: Sendable {
 
     func approvalPreview(id: String) async throws -> ApprovalPreview {
         let request = try makePreviewRequest(id: id)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         // Older gateways have no preview route.
         if http.statusCode == 404 { return ApprovalPreview(status: "unavailable") }
@@ -218,7 +219,7 @@ final class AirlockAPIClient: Sendable {
 
     @discardableResult
     private func send(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw URLError(.badServerResponse)
         }

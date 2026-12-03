@@ -8,8 +8,6 @@ struct PopoverContentView: View {
     let onOpenSettingsRequest: () -> Void
     var onDetailModeChanged: ((Bool) -> Void)? = nil
     @Environment(\.openSettings) private var openSettings
-    @State private var showRecent = true
-    @State private var showGrants = true
     private var detailRequest: ApprovalRequest? {
         get { viewModel.detailRequest }
         nonmutating set { viewModel.detailRequest = newValue }
@@ -100,7 +98,7 @@ struct PopoverContentView: View {
                     Divider()
                     ActiveGrantsView(
                         grants: viewModel.grants,
-                        isExpanded: $showGrants,
+                        isExpanded: $viewModel.showGrants,
                         onRevoke: { viewModel.revokeGrant(id: $0) }
                     )
                 }
@@ -110,7 +108,7 @@ struct PopoverContentView: View {
                     RecentEventsView(
                         activityEvents: viewModel.activityEvents,
                         resolvedRequests: viewModel.resolvedRequests,
-                        isExpanded: $showRecent
+                        isExpanded: $viewModel.showRecent
                     )
                 }
             }

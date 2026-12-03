@@ -280,21 +280,16 @@ struct ApprovalRequest: Decodable, Identifiable, Equatable, Sendable {
     }
 
     static func parseDate(_ value: String?) -> Date? {
-        guard let value else { return nil }
-        return iso8601WithFractionalSeconds.date(from: value) ?? iso8601.date(from: value)
+        guard let value, !value.isEmpty else { return nil }
+        if let date = try? fractionalISO8601.parse(value) {
+            return date
+        }
+        return try? standardISO8601.parse(value)
     }
 
-    private static let iso8601: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter
-    }()
-
-    private static let iso8601WithFractionalSeconds: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
+    // Value-type format styles are thread-safe (unlike ISO8601DateFormatter, which is not Sendable).
+    private static let fractionalISO8601 = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let standardISO8601 = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
 
     var argsDisplayString: String {
         args.sorted(by: { $0.key < $1.key })
@@ -483,20 +478,6 @@ struct ActivityEvent: Codable, Identifiable, Equatable, Sendable {
     }
 
     var createdDate: Date {
-        Self.iso8601WithFractionalSeconds.date(from: createdAt)
-            ?? Self.iso8601.date(from: createdAt)
-            ?? .distantPast
+        ApprovalRequest.parseDate(createdAt) ?? .distantPast
     }
-
-    private static let iso8601: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter
-    }()
-
-    private static let iso8601WithFractionalSeconds: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
 }
