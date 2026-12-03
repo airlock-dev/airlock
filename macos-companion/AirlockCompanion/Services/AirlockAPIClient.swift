@@ -75,10 +75,11 @@ final class AirlockAPIClient: Sendable {
         id: String,
         remember: ApprovalRememberMode? = nil,
         durationMs: Int? = nil,
-        grant: GrantSpec? = nil
+        grant: GrantSpec? = nil,
+        reviewToken: String? = nil
     ) async throws -> ApprovalDecisionOutcome {
         let request = try makeDecisionRequest(
-            id: id, decision: "approved", remember: remember, durationMs: durationMs, grant: grant
+            id: id, decision: "approved", remember: remember, durationMs: durationMs, grant: grant, reviewToken: reviewToken
         )
         let data = try await send(request)
         return (try? JSONDecoder().decode(ApprovalDecisionOutcome.self, from: data))
@@ -154,6 +155,7 @@ final class AirlockAPIClient: Sendable {
         remember: ApprovalRememberMode? = nil,
         durationMs: Int? = nil,
         grant: GrantSpec? = nil,
+        reviewToken: String? = nil,
         reason: String? = nil
     ) throws -> URLRequest {
         let effectiveGrant = grant
@@ -169,7 +171,8 @@ final class AirlockAPIClient: Sendable {
                 remember: legacyRemember?.rawValue,
                 durationMs: legacyRemember == nil ? nil : durationMs,
                 reason: reason,
-                grant: effectiveGrant
+                grant: effectiveGrant,
+                reviewToken: reviewToken
             )
         )
     }
@@ -245,13 +248,14 @@ private struct DecisionRequest: Encodable {
     let durationMs: Int?
     let reason: String?
     let grant: GrantSpec?
+    let reviewToken: String?
 
     enum CodingKeys: String, CodingKey {
         case decision
         case remember
         case durationMs = "duration_ms"
         case reason
-        case grant
+        case grant, reviewToken
     }
 }
 

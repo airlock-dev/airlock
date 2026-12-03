@@ -4,7 +4,10 @@ import type { ToolRegistry } from '../registry/registry.js';
 import type { AuditLogger } from '../audit/logger.js';
 import type { HitlNotification } from './providers/types.js';
 
-type PreviewRequest = Pick<HitlNotification, 'id' | 'agentId' | 'tool' | 'args'>;
+type PreviewRequest = Pick<HitlNotification, 'id' | 'agentId' | 'tool' | 'args'> & {
+  reviewText?: string;
+  reviewToken?: string;
+};
 
 export type ApprovalPreviewField = { label: string; value: string; primary: boolean };
 
@@ -16,6 +19,7 @@ export type ApprovalPreview =
       tool: string;
       text: string;
       truncated: boolean;
+      reviewToken?: string;
       fields?: ApprovalPreviewField[];
       requestedFields?: ApprovalPreviewField[];
     };
@@ -45,6 +49,15 @@ export class ApprovalPreviewReader {
 
   async read(request: PreviewRequest): Promise<ApprovalPreview> {
     if (!this.isPending(request.id)) return { status: 'error', message: 'Approval has resolved.' };
+    if (request.reviewText !== undefined) {
+      return {
+        status: 'ready',
+        tool: request.tool,
+        text: request.reviewText,
+        truncated: false,
+        reviewToken: request.reviewToken,
+      };
+    }
     const hook = this.deps.getHooks()[request.tool];
     if (!hook) return { status: 'unavailable' };
     let preview = this.cache.get(request);

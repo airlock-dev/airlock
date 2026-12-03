@@ -969,6 +969,9 @@
                     ]
                   }
                 },
+                "review_result": {
+                  "type": "boolean"
+                },
                 "tier": {
                   "type": "string",
                   "enum": [
@@ -1980,6 +1983,9 @@
                       }
                     ]
                   }
+                },
+                "review_result": {
+                  "type": "boolean"
                 },
                 "tier": {
                   "type": "string",

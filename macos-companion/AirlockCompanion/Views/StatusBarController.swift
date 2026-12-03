@@ -163,6 +163,11 @@ final class StatusBarController: NSObject, NSWindowDelegate {
 
         configurePanel(initialSize: initialSize, viewModel: viewModel)
 
+        viewModel.notificationManager.onReview = { [weak self, weak viewModel] id in
+            self?.showPopover()
+            viewModel?.detailRequest = viewModel?.pendingRequests.first { $0.id == id }
+        }
+
         viewModel.onSettingsChanged = { [weak self] in
             self?.registerHotkeys()
             self?.updatePanelSizeIfDensityChanged()

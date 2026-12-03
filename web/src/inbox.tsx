@@ -132,12 +132,14 @@ export function buildGrantChoices(p: PendingApproval): GrantChoice[] {
 }
 
 function approveLabel(p: PendingApproval): string {
+  if (p.kind === 'result') return 'Share result';
   if (isQuestion(p)) return 'Confirm';
   if (isPlan(p)) return 'Approve plan';
   return 'Approve once';
 }
 
 function denyLabel(p: PendingApproval): string {
+  if (p.kind === 'result') return 'Withhold';
   if (isQuestion(p)) return 'Decline';
   if (isPlan(p)) return 'Deny plan';
   return 'Deny';
@@ -159,11 +161,15 @@ export function useApprovalDecider() {
       const subject = isPlan(p) ? 'plan' : isQuestion(p) ? 'question' : p.tool;
       toast(
         successLabel ??
-          (action === 'deny'
-            ? `Denied ${subject}`
-            : isPlan(p)
-              ? `Approved ${plural(p.plan?.length ?? 0, 'planned call')}`
-              : `Approved ${subject}`)
+          (p.kind === 'result'
+            ? action === 'approve'
+              ? `Shared result with ${p.agentId}`
+              : 'Result withheld'
+            : action === 'deny'
+              ? `Denied ${subject}`
+              : isPlan(p)
+                ? `Approved ${plural(p.plan?.length ?? 0, 'planned call')}`
+                : `Approved ${subject}`)
       );
       await Promise.all([
         refreshPending(),
@@ -204,7 +210,9 @@ function rowSubject(p: PendingApproval) {
 function rowLine(p: PendingApproval) {
   const flag = p.escalated ? 'Flagged' : p.tier === 'destructive' ? 'Destructive' : null;
   let rest: string;
-  if (isPlan(p)) {
+  if (p.kind === 'result') {
+    rest = `Review result for ${p.agentId}`;
+  } else if (isPlan(p)) {
     rest = p.reason ?? (p.plan ?? []).map((s) => s.tool).join(', ');
   } else if (isQuestion(p)) {
     rest = typeof p.args.context === 'string' ? p.args.context : 'Waiting for your answer';
@@ -296,7 +304,7 @@ export function Inbox() {
       } else if (e.key === 'Escape' && mobileOpen) {
         setMobileOpen(false);
       } else if (canDecide && selected && busyId !== selected.id) {
-        if (e.key === 'a') {
+        if (e.key === 'a' && selected.kind !== 'result') {
           e.preventDefault();
           void run(selected, 'approve');
         } else if (e.key === 'd') {
@@ -440,11 +448,13 @@ export function Inbox() {
               <Kbd>J</Kbd>
               <Kbd>K</Kbd> move
             </span>
+            {selected?.kind !== 'result' && (
+              <span>
+                <Kbd>A</Kbd> approve
+              </span>
+            )}
             <span>
-              <Kbd>A</Kbd> approve
-            </span>
-            <span>
-              <Kbd>D</Kbd> deny
+              <Kbd>D</Kbd> {selected?.kind === 'result' ? 'withhold' : 'deny'}
             </span>
             <span>
               <Kbd>?</Kbd> help
@@ -528,7 +538,8 @@ function Inspector({
     label?: string
   ) => void;
 }) {
-  const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
+  const [fetchedPreview, setPreview] = useState<Record<string, unknown> | null>(null);
+  const preview = canDecide ? fetchedPreview : null;
   const [previewError, setPreviewError] = useState<string | null>(null);
   const plan = isPlan(request);
   const question = isQuestion(request);
@@ -542,14 +553,21 @@ function Inspector({
       (result) => live && setPreview(result),
       (e) =>
         live &&
-        e.status !== 404 &&
-        !String(e.message).includes('Not Found') &&
-        setPreviewError(e.message)
+        (request.kind === 'result' ||
+          (e.status !== 404 && !String(e.message).includes('Not Found'))) &&
+        setPreviewError(
+          request.kind === 'result' && e.status === 404 ? 'Held result unavailable.' : e.message
+        )
     );
     return () => {
       live = false;
     };
-  }, [request.id, question, plan, canDecide]);
+  }, [request.id, request.kind, question, plan, canDecide]);
+
+  const reviewToken =
+    preview?.status === 'ready' && typeof preview.reviewToken === 'string'
+      ? preview.reviewToken
+      : undefined;
 
   const fields = Array.isArray(preview?.fields)
     ? (preview!.fields as { label: string; value: string; primary?: boolean }[])
@@ -569,7 +587,9 @@ function Inspector({
       <div class="inspector-scroll">
         <header class="inspector-head">
           <h2 class={cx('inspector-title', question && 'question-text')}>
-            {question ? (
+            {request.kind === 'result' ? (
+              `Share this result with ${request.agentId}?`
+            ) : question ? (
               questionText(request)
             ) : plan ? (
               `Plan of ${plural(request.plan?.length ?? 0, 'call')}`
@@ -578,7 +598,11 @@ function Inspector({
             )}
           </h2>
           <p class="inspector-meta">
-            <strong>{request.agentId}</strong>
+            {request.kind === 'result' ? (
+              <ToolCode tool={request.tool} />
+            ) : (
+              <strong>{request.agentId}</strong>
+            )}
             <span class="sep">·</span>
             <span title={fullTime(request.createdAt)}>
               Requested {relativeTime(request.createdAt, now)}
@@ -643,14 +667,26 @@ function Inspector({
             </section>
           )}
 
+          {request.kind === 'result' && !canDecide && (
+            <Notice>Open the operator dashboard to review this result.</Notice>
+          )}
+          {canDecide && request.kind === 'result' && !preview && !previewError && (
+            <p role="status">Loading the held result…</p>
+          )}
           {preview?.status === 'ready' && (
             <section>
               <h3 class="block-title">
-                Live preview
-                <span class="ink-3">
-                  via <code>{String(preview.tool)}</code>
-                  {preview.truncated ? ', truncated' : ''}
-                </span>
+                {request.kind === 'result' ? (
+                  'Result to share'
+                ) : (
+                  <>
+                    Live preview
+                    <span class="ink-3">
+                      via <code>{String(preview.tool)}</code>
+                      {preview.truncated ? ', truncated' : ''}
+                    </span>
+                  </>
+                )}
               </h3>
               {fields.length ? (
                 <dl class="kv">
@@ -662,13 +698,15 @@ function Inspector({
                   ))}
                 </dl>
               ) : (
-                <pre class="code-block">{String(preview.text ?? '')}</pre>
+                <pre class="code-block">{String(preview.text ?? '') || '(empty result)'}</pre>
               )}
             </section>
           )}
-          {preview && preview.status !== 'ready' && preview.status !== 'unavailable' && (
-            <Notice tone="warn">{String(preview.message ?? 'Preview unavailable.')}</Notice>
-          )}
+          {preview &&
+            preview.status !== 'ready' &&
+            (request.kind === 'result' || preview.status !== 'unavailable') && (
+              <Notice tone="warn">{String(preview.message ?? 'Preview unavailable.')}</Notice>
+            )}
           {previewError && <Notice tone="warn">{previewError}</Notice>}
 
           {plan && request.plan?.length ? (
@@ -689,9 +727,16 @@ function Inspector({
             <span class="spacer" />
             {plan && <span class="ink-3 hint-keys">Each call gets a single-use grant</span>}
             <div class="btn-group">
-              <Button variant="primary" busy={busy} onClick={() => onDecide(request, 'approve')}>
+              <Button
+                variant="primary"
+                busy={busy}
+                disabled={request.kind === 'result' && !reviewToken}
+                onClick={() =>
+                  onDecide(request, 'approve', reviewToken ? { reviewToken } : undefined)
+                }
+              >
                 {approveLabel(request)}
-                <Kbd>A</Kbd>
+                {request.kind !== 'result' && <Kbd>A</Kbd>}
               </Button>
               {menuItems.length > 0 && (
                 <Menu

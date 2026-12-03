@@ -77,7 +77,7 @@ export class OpenClawHitlProvider implements HitlProvider {
       parsed.type === 'approve' ? 'Approve via OpenClaw' : 'Deny via OpenClaw'
     );
     applyApprovalCommand(this.approvalApi, parsed, (err) =>
-      log.warn({ err, code: parsed.code }, 'Grant rejected; approved the single request only')
+      log.warn({ err, code: parsed.code }, 'Approval command restricted')
     );
   }
 

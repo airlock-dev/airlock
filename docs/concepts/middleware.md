@@ -67,9 +67,14 @@ allowlist
   -> upload-policy
   -> injection-detector / sensitivity-classifier
   -> sandbox
+  -> read-result-review
   -> hitl-gate
   -> execute
 ```
+
+For a tool with [result review](/concepts/approvals-and-audit#read-then-ask-to-share),
+`read-result-review` holds the provider response before it reaches any response detector,
+output summarizer, or output file. Input checks still run before the provider call.
 
 `schema-validator`, `injection-detector`, and `sensitivity-classifier` run in
 the core zone even though they are configurable. `upload-policy` is part of the

@@ -8,6 +8,8 @@ struct ApprovalPreviewField: Decodable, Sendable {
 
 struct ApprovalPreview: Decodable, Sendable {
     let status: String
+    var reviewToken: String? = nil
+    var shareToken: String? { status == "ready" ? reviewToken : nil }
     var tool: String? = nil
     var text: String? = nil
     var truncated: Bool? = nil
@@ -161,13 +163,15 @@ struct ApprovalRequest: Codable, Identifiable, Equatable, Sendable {
         kind == "question" || tool == "airlock/ask_user"
     }
 
+    var isResultReview: Bool { kind == "result" }
+
     var isPlan: Bool {
         kind == "plan" && !(plan ?? []).isEmpty
     }
 
     /// Flagged by a security check: reviewed one at a time, never bulk-approved or widened into a grant.
     var isBulkApprovable: Bool {
-        !isEscalated && !isPlan && !isUserQuestion
+        !isEscalated && !isPlan && !isUserQuestion && !isResultReview
     }
 
     var isEscalated: Bool {
@@ -202,6 +206,7 @@ struct ApprovalRequest: Codable, Identifiable, Equatable, Sendable {
     }
 
     var displayTitle: String {
+        if isResultReview { return "Share result with \(agentId)?" }
         if isUserQuestion { return questionText }
         if isPlan { return "Plan: \(plan?.count ?? 0) calls" }
         return tool
@@ -209,13 +214,15 @@ struct ApprovalRequest: Codable, Identifiable, Equatable, Sendable {
 
     var displaySubtitle: String {
         if isUserQuestion { return "\(agentId) · user question" }
+        if isResultReview { return tool }
         if isPlan { return "\(agentId) · plan" }
         if let tier { return "\(agentId) · \(tier)" }
         return agentId
     }
 
     var approveLabel: String {
-        isUserQuestion ? "Confirm" : "Approve"
+        if isResultReview { return "Share result" }
+        return isUserQuestion ? "Confirm" : "Approve"
     }
 }
 
@@ -432,13 +439,14 @@ struct DecisionRequest: Encodable {
     let durationMs: Int?
     let reason: String?
     var grant: GrantRequest? = nil
+    var reviewToken: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case decision
         case remember
         case durationMs = "duration_ms"
         case reason
-        case grant
+        case grant, reviewToken
     }
 }
 

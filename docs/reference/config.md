@@ -604,6 +604,11 @@ If `approvals.provider` is omitted it defaults to `{ type: stdio }`. Defaults:
 The `macos` provider also accepts an optional `sound` (a macOS sound name such as
 `Glass` or `Submarine`).
 
+Set `tool_overrides.<tool>.review_result: true` to fetch a trusted read and ask before sharing
+its result. This setting applies per agent or profile, including aliases of that tool.
+See [Read, then ask to share](/concepts/approvals-and-audit#read-then-ask-to-share) for a
+configuration example, eligibility and result limits.
+
 Agents can override the mode with `approval_mode: sync | async`, and `tool_overrides.<tool>.tier`
 (`read` / `write` / `destructive`) sets the safety tier used by tier-scoped grants. See
 [Reducing approval fatigue](/concepts/approvals-and-audit#reducing-approval-fatigue).

@@ -26,6 +26,7 @@ struct AirlockCompanionIOSApp: App {
 }
 
 struct RootView: View {
+    @ObservedObject private var notifications = NotificationManager.shared
     @ObservedObject var viewModel: AppViewModel
 
     var body: some View {
@@ -62,5 +63,8 @@ struct RootView: View {
             }
         }
         .tint(.accentColor)
+        .sheet(item: $notifications.resultToReview) { review in
+            NavigationStack { QueueApprovalDetailView(viewModel: viewModel, approvalId: review.id) }
+        }
     }
 }

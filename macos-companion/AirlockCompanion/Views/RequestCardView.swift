@@ -149,7 +149,7 @@ struct RequestCardView: View {
             }
 
             Button(action: onShowDetails) {
-                Label("View Details", systemImage: "doc.text.magnifyingglass")
+                Label(request.isResultReview ? "Review result" : "View Details", systemImage: "doc.text.magnifyingglass")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
             }
@@ -159,9 +159,10 @@ struct RequestCardView: View {
 
             // Action buttons
             ApproveRejectButtons(
-                onApprove: { acted = true; onApprove() },
+                onApprove: request.isResultReview ? nil : { acted = true; onApprove() },
                 onDeny:    { acted = true; onDeny() },
                 approveLabel: request.approveLabel,
+                denyLabel: request.isResultReview ? "Withhold" : "Deny",
                 grantOptions: request.escalated ? [] : request.grantOptions,
                 onApproveWithGrant: onApproveWithGrant.map { approve in
                     { spec in acted = true; approve(spec) }

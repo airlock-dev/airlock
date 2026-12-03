@@ -39,6 +39,7 @@ interface UpdateDeviceBody {
 }
 
 interface DecisionBody {
+  reviewToken?: string;
   decision?: string;
   remember?: string;
   duration_ms?: number;
@@ -280,7 +281,7 @@ export function mobileApiPlugin(app: FastifyInstance, opts: MobileApiOptions): v
       }
       // Approve (validating any grant) before persisting an "always" rule, so a rejected grant
       // never leaves a permanent config change behind.
-      const result = approveWithGrant(engine, id, grant.spec, reply);
+      const result = approveWithGrant(engine, id, grant.spec, reply, body.reviewToken);
       if ('error' in result || body.remember !== 'always') return result;
       const rememberResult = rememberAlways(opts.configPath, row);
       if (rememberResult.error) {

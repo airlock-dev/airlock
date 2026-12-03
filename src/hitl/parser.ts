@@ -1,3 +1,4 @@
+import { ResultReviewRequiredError } from './engine.js';
 import { parseDuration, type GrantSpec } from './grants.js';
 import type { ApprovalApi } from './providers/types.js';
 
@@ -76,20 +77,22 @@ export function parseApprovalCommand(text: string): ParsedApproval | null {
 export function applyApprovalCommand(
   api: ApprovalApi,
   parsed: ParsedApproval,
-  onGrantRejected?: (err: unknown) => void
+  onRestricted?: (err: unknown) => void
 ): void {
   if (parsed.type === 'deny') {
     api.denyByCode(parsed.code, parsed.reason);
     return;
   }
-  if (!parsed.grant) {
-    api.approveByCode(parsed.code);
-    return;
-  }
   try {
-    api.approveByCode(parsed.code, { grant: parsed.grant });
+    if (parsed.grant) api.approveByCode(parsed.code, { grant: parsed.grant });
+    else api.approveByCode(parsed.code);
   } catch (err) {
-    onGrantRejected?.(err);
+    if (err instanceof ResultReviewRequiredError) {
+      onRestricted?.(err);
+      return;
+    }
+    if (!parsed.grant) throw err;
+    onRestricted?.(err);
     api.approveByCode(parsed.code);
   }
 }

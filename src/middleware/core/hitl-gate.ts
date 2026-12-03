@@ -1,4 +1,5 @@
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
+import type { HitlTicket } from '../../hitl/engine.js';
 import type { AirlockCallContext } from '../../airlock/context.js';
 import type { SandboxDisplayInfo } from '../../sandbox/index.js';
 import type { Middleware, ToolCallContext, ToolCallResponse } from '../types.js';
@@ -95,9 +96,27 @@ function startProgressKeepalive(ctx: ToolCallContext): () => void {
   return () => clearInterval(timer);
 }
 
+/** Wait on the original session and discard the ticket when that session goes away. */
+export async function waitForDecision(ctx: ToolCallContext, ticket: HitlTicket) {
+  const stopKeepalive = startProgressKeepalive(ctx);
+  const cancel = () => {
+    ctx.deps.hitlBatcher.remove(ticket.id);
+    ctx.deps.hitlEngine.cancel(ticket.id);
+  };
+  try {
+    if (ctx.signal?.aborted) cancel();
+    else ctx.signal?.addEventListener('abort', cancel, { once: true });
+    const result = await ticket.result;
+    return ctx.signal?.aborted ? 'disconnected' : result;
+  } finally {
+    ctx.signal?.removeEventListener('abort', cancel);
+    stopKeepalive();
+  }
+}
+
 export function hitlGateMiddleware(): Middleware {
   return async (ctx, next) => {
-    if (!ctx.meta.needsApproval && !ctx.meta.policyAsk) return next();
+    if (!ctx.meta.needsApproval && (!ctx.meta.policyAsk || ctx.reviewTarget)) return next();
 
     const { hitlEngine, hitlBatcher, auditLogger } = ctx.deps;
     const sandboxInfo = ctx.meta.sandbox_info as SandboxDisplayInfo | undefined;
@@ -167,39 +186,8 @@ export function hitlGateMiddleware(): Middleware {
       return pendingResponse(ctx.toolName, ticket);
     }
 
-    const stopKeepalive = startProgressKeepalive(ctx);
-
-    // If the transport provides an abort signal, race the HITL promise against it
-    // so we don't execute a tool on a dead session.
-    let result: Awaited<typeof ticket.result> | 'disconnected';
-    try {
-      if (ctx.signal && !ctx.signal.aborted) {
-        result = await Promise.race([
-          ticket.result,
-          new Promise<'disconnected'>((resolve) => {
-            if (ctx.signal!.aborted) {
-              resolve('disconnected');
-            } else {
-              ctx.signal!.addEventListener('abort', () => resolve('disconnected'), { once: true });
-            }
-          }),
-        ]);
-      } else if (ctx.signal?.aborted) {
-        // Already disconnected before we even started waiting
-        result = 'disconnected';
-      } else {
-        result = await ticket.result;
-      }
-    } finally {
-      stopKeepalive();
-    }
-
+    const result = await waitForDecision(ctx, ticket);
     if (result === 'disconnected') {
-      // With a zero/small batch window the notification timer may not have fired yet. Remove the
-      // dead request first so operators never receive an approval push for a ticket that the
-      // engine is about to mark cancelled and that no companion can open.
-      hitlBatcher.remove(ticket.id);
-      hitlEngine.cancel(ticket.id);
       auditLogger.log({
         agent_id: ctx.agentId,
         request_id: ctx.callId,
@@ -213,15 +201,17 @@ export function hitlGateMiddleware(): Middleware {
       );
     }
 
-    if (result === 'denied') {
+    if (result === 'denied' || result === 'cancelled') {
       auditLogger.log({
         agent_id: ctx.agentId,
         request_id: ctx.callId,
         tool: ctx.toolName,
         args: serializeAuditArgs(ctx.args, ctx.meta),
-        result: 'hitl_denied',
+        result: result === 'cancelled' ? 'hitl_cancelled' : 'hitl_denied',
       });
-      return errorResponse('Request denied by operator');
+      return errorResponse(
+        result === 'cancelled' ? 'Approval request was cancelled.' : 'Request denied by operator'
+      );
     }
     if (result === 'timeout') {
       auditLogger.log({

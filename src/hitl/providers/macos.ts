@@ -132,8 +132,12 @@ export class MacosHitlProvider implements HitlProvider {
       req.context?.note ? `Request note:   ${req.context.note}` : undefined,
     ].filter((line): line is string => Boolean(line));
     const lines = [`Tool:  ${tool}`, `Agent: ${req.agentId}`, ...contextLines, '', ...argLines];
+    const review = req.kind === 'result';
+    if (review) lines.push('', 'Open the dashboard or companion to review and share this result.');
     const escaped = escapeAppleScript(lines.join('\n'));
-    const title = escapeAppleScript(`Airlock — ${tool}`);
+    const title = escapeAppleScript(
+      review ? `Share the result of ${tool} with ${req.agentId}?` : `Airlock — ${tool}`
+    );
 
     // Build AppleScript: play a sound, then show the dialog.
     // Newlines must be injected via `return` (char 10) since display dialog
@@ -144,15 +148,26 @@ export class MacosHitlProvider implements HitlProvider {
     }
     // A third button widens the approval into a 15-minute grant for this tool.
     const canGrant = req.grantOptions?.some((option) => option.scope === 'tool') ?? false;
-    const buttons = canGrant ? '{"Deny", "Allow 15m", "Approve"}' : '{"Deny", "Approve"}';
+    const approveLabel = review ? 'Close' : 'Approve';
+    const buttons = review
+      ? '{"Withhold", "Close"}'
+      : canGrant
+        ? '{"Deny", "Allow 15m", "Approve"}'
+        : '{"Deny", "Approve"}';
     scriptLines.push(
       `set msg to "${escaped}"`,
-      `display dialog msg with title "${title}" buttons ${buttons} default button "Approve" with icon caution${giveUp}`
+      `display dialog msg with title "${title}" buttons ${buttons} default button "${approveLabel}" with icon caution${giveUp}`
     );
     const script = scriptLines.join('\n');
 
     return new Promise<void>((resolve) => {
       execFile('osascript', ['-e', script], (err, stdout) => {
+        if (review) {
+          if (!err && stdout.includes('button returned:Withhold'))
+            this.approvalApi.denyByCode(req.code, 'Withheld via dialog');
+          resolve();
+          return;
+        }
         if (err) {
           log.info(
             { code: req.code, err: err.message },
@@ -180,7 +195,7 @@ export class MacosHitlProvider implements HitlProvider {
             log.warn({ err: grantErr, code: req.code }, 'Grant rejected; approved once');
             this.approvalApi.approveByCode(req.code);
           }
-        } else if (output.includes('Approve')) {
+        } else if (output.includes(approveLabel)) {
           log.info({ code: req.code }, 'Approved via macOS dialog');
           this.approvalApi.approveByCode(req.code);
         } else {

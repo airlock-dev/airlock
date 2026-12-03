@@ -413,7 +413,7 @@ export function normalizePending(raw: unknown): PendingApproval {
   const tool = String(request.tool ?? '');
   const rawKind = text(request.kind) ?? text(meta.kind);
   const kind: PendingApproval['kind'] =
-    rawKind === 'plan' || rawKind === 'question' || rawKind === 'call'
+    rawKind === 'result' || rawKind === 'plan' || rawKind === 'question' || rawKind === 'call'
       ? rawKind
       : tool === 'airlock/request_approval'
         ? 'plan'

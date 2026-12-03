@@ -8,6 +8,8 @@ struct ApprovalPreviewField: Decodable, Sendable {
 
 struct ApprovalPreview: Decodable, Sendable {
     let status: String
+    var reviewToken: String? = nil
+    var shareToken: String? { status == "ready" ? reviewToken : nil }
     var tool: String? = nil
     var text: String? = nil
     var truncated: Bool? = nil
@@ -314,6 +316,8 @@ struct ApprovalRequest: Decodable, Identifiable, Equatable, Sendable {
         kind == "question" || tool == "airlock/ask_user"
     }
 
+    var isResultReview: Bool { kind == "result" }
+
     var isPlan: Bool {
         kind == "plan" && !(plan ?? []).isEmpty
     }
@@ -339,7 +343,7 @@ struct ApprovalRequest: Decodable, Identifiable, Equatable, Sendable {
     /// Matches the server's bulk-approve rule: routine tool calls only. Flagged calls, plans and
     /// questions each need their own decision.
     var canBulkApprove: Bool {
-        !escalated && !isUserQuestion && !isPlan
+        !escalated && !isUserQuestion && !isPlan && !isResultReview
     }
 
     var questionText: String {
@@ -356,17 +360,20 @@ struct ApprovalRequest: Decodable, Identifiable, Equatable, Sendable {
     }
 
     var displayTitle: String {
+        if isResultReview { return "Share result with \(agentId)?" }
         if isUserQuestion { return questionText }
         if isPlan { return "Plan: \(planEntries.count) calls" }
         return tool
     }
 
     var displaySubtitle: String {
-        isUserQuestion ? "\(agentId) · user question" : agentId
+        if isResultReview { return tool }
+        return isUserQuestion ? "\(agentId) · user question" : agentId
     }
 
     var approveLabel: String {
-        isUserQuestion ? "Confirm" : "Approve"
+        if isResultReview { return "Share result" }
+        return isUserQuestion ? "Confirm" : "Approve"
     }
 }
 

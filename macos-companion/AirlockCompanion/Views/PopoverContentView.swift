@@ -10,7 +10,10 @@ struct PopoverContentView: View {
     @Environment(\.openSettings) private var openSettings
     @State private var showRecent = true
     @State private var showGrants = true
-    @State private var detailRequest: ApprovalRequest?
+    private var detailRequest: ApprovalRequest? {
+        get { viewModel.detailRequest }
+        nonmutating set { viewModel.detailRequest = newValue }
+    }
     @State private var detailArgsScrollView: NSScrollView? = nil
     @FocusState private var isFocused: Bool
 
@@ -68,7 +71,7 @@ struct PopoverContentView: View {
             if let request = detailRequest {
                 RequestDetailView(
                     request: request,
-                    onApprove: { viewModel.approve(id: request.id) },
+                    onApprove: { viewModel.approve(id: request.id, reviewToken: $0) },
                     onDeny:    { viewModel.deny(id: request.id) },
                     onApproveWithGrant: { viewModel.approve(id: request.id, grant: $0) },
                     onDismiss: { detailRequest = nil },
@@ -81,6 +84,7 @@ struct PopoverContentView: View {
                     argsScrollView: $detailArgsScrollView,
                     loadPreview: { try await viewModel.approvalPreview(id: $0) }
                 )
+                .id(request.id)
             } else {
                 if viewModel.pendingCount > 0 {
                     RequestListView(viewModel: viewModel, selectedIndex: $viewModel.selectedIndex) { request in
@@ -130,7 +134,7 @@ struct PopoverContentView: View {
 
             if let request = detailRequest {
                 if !shift {
-                    if key == "a"                                          { viewModel.approve(id: request.id); detailRequest = nil }
+                    if key == "a" && !request.isResultReview                { viewModel.approve(id: request.id); detailRequest = nil }
                     else if key == "d"                                     { viewModel.deny(id: request.id);    detailRequest = nil }
                     else if press.key == .escape || key == "h" || press.key == .leftArrow  { detailRequest = nil }
                     else if key == "j" || press.key == .downArrow          { scrollDetail(80) }

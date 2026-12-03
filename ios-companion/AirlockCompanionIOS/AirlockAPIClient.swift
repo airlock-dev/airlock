@@ -113,14 +113,16 @@ struct AirlockAPIClient: Sendable {
         remember: RememberMode? = nil,
         durationMs: Int? = nil,
         reason: String? = nil,
-        grant: GrantRequest? = nil
+        grant: GrantRequest? = nil,
+        reviewToken: String? = nil
     ) async throws -> DecisionResponse {
         let body = DecisionRequest(
             decision: decision,
             remember: remember,
             durationMs: durationMs,
             reason: reason,
-            grant: grant
+            grant: grant,
+            reviewToken: reviewToken
         )
         return try await request(
             path: "/mobile/approvals/\(id)/decision",

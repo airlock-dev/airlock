@@ -68,18 +68,18 @@ struct QueueView: View {
             ApprovalRow(approval: approval, isPending: true)
         }
         .swipeActions(edge: .leading) {
-            Button {
-                viewModel.approve(approval)
-            } label: {
-                Label(approval.approveLabel, systemImage: "checkmark")
+            if !approval.isResultReview {
+                Button { viewModel.approve(approval) } label: {
+                    Label(approval.approveLabel, systemImage: "checkmark")
+                }
+                .tint(.green)
             }
-            .tint(.green)
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
                 viewModel.deny(approval)
             } label: {
-                Label("Deny", systemImage: "xmark")
+                Label(approval.isResultReview ? "Withhold" : "Deny", systemImage: "xmark")
             }
             .tint(.red)
         }
@@ -237,7 +237,7 @@ private struct GrantRow: View {
     }
 }
 
-private struct QueueApprovalDetailView: View {
+struct QueueApprovalDetailView: View {
     @ObservedObject var viewModel: AppViewModel
     @State var approvalId: String
     @Environment(\.dismiss) private var dismiss
@@ -250,7 +250,7 @@ private struct QueueApprovalDetailView: View {
                     mode: .pending,
                     decisionBehavior: viewModel.decisionBehavior,
                     hapticsEnabled: viewModel.hapticsEnabled,
-                    onApprove: { viewModel.approve(approval) },
+                    onApprove: { viewModel.approve(approval, reviewToken: $0) },
                     onDeny: { viewModel.deny(approval) },
                     onAllowOneHour: {
                         viewModel.approve(
@@ -337,7 +337,7 @@ struct HistoryView: View {
                                     mode: .history,
                                     decisionBehavior: viewModel.decisionBehavior,
                                     hapticsEnabled: viewModel.hapticsEnabled,
-                                    onApprove: {},
+                                    onApprove: { _ in },
                                     onDeny: {},
                                     onAllowOneHour: {},
                                     onAlwaysAllow: {}
@@ -756,7 +756,7 @@ struct ApprovalDetailView: View {
     let mode: ApprovalDetailMode
     let decisionBehavior: DetailDecisionBehavior
     let hapticsEnabled: Bool
-    let onApprove: () -> Void
+    let onApprove: (String?) -> Void
     let onDeny: () -> Void
     let onAllowOneHour: () -> Void
     let onAlwaysAllow: () -> Void
@@ -821,7 +821,7 @@ struct ApprovalDetailView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            Text(verbatim: "Fetched via \(preview.tool ?? "")\(preview.truncated == true ? " · Truncated" : "")")
+                            Text(verbatim: approval.isResultReview ? "Result to share" : "Fetched via \(preview.tool ?? "")\(preview.truncated == true ? " · Truncated" : "")")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         .padding(12)
@@ -918,18 +918,19 @@ struct ApprovalDetailView: View {
                             VStack(spacing: 12) {
                                 HStack {
                                     Button {
-                                        resolve(.approved, action: onApprove)
+                                        resolve(.approved) { onApprove(preview?.shareToken) }
                                     } label: {
                                         Label(approval.approveLabel, systemImage: "checkmark")
                                             .frame(maxWidth: .infinity)
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .tint(.green)
+                                    .disabled(approval.isResultReview && preview?.shareToken == nil)
 
                                     Button(role: .destructive) {
                                         resolve(.denied, action: onDeny)
                                     } label: {
-                                        Label("Reject", systemImage: "xmark")
+                                        Label(approval.isResultReview ? "Withhold" : "Reject", systemImage: "xmark")
                                             .frame(maxWidth: .infinity)
                                     }
                                     .buttonStyle(.borderedProminent)
@@ -1002,8 +1003,9 @@ struct ApprovalDetailView: View {
                 let fetched = try await loadPreview(approval.id)
                 try Task.checkCancellation()
                 preview = fetched
+                if approval.isResultReview && fetched.shareToken == nil { previewError = "Held result unavailable." }
             } catch {
-                if !Task.isCancelled { previewError = "Preview unavailable. You can still approve or reject this request." }
+                if !Task.isCancelled { previewError = "Preview unavailable." }
             }
         }
     }
