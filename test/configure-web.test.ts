@@ -85,6 +85,50 @@ approvals:
     expect(state.profiles.writer.extends).toEqual(['readonly']);
   });
 
+  it('does not report false-location arg_policy wildcard warnings on inherited profiles in readState', () => {
+    const inheritedPath = join(dir, 'inherited-wildcard.yaml');
+    writeFileSync(
+      inheritedPath,
+      `
+providers:
+  github: builtin
+value_sets:
+  acme_repos:
+    - acme/web
+arg_dimensions:
+  github_repo:
+    bindings:
+      "github/*": repo
+profiles:
+  base:
+    arg_policy:
+      "github/*":
+        repo:
+          glob_allow: ["acme/*"]
+  child:
+    extends:
+      - base
+agents:
+  a:
+    extends:
+      - child
+    arg_scope:
+      github_repo: acme_repos
+    allow:
+      - github/create_pull_request
+  b:
+    extends:
+      - base
+    allow:
+      - github/create_pull_request
+`
+    );
+
+    const state = readState(inheritedPath);
+    const wildcardWarns = state.diagnostics.filter((d) => d.message.includes('wildcard'));
+    expect(wildcardWarns).toEqual([]);
+  });
+
   it('saves only editable agent rule fields and keeps backups', () => {
     saveRules(configPath, {
       kind: 'agent',
