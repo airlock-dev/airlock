@@ -1,7 +1,8 @@
+import type { ApproveOptions } from '../engine.js';
 import type { SandboxDisplayInfo } from '../../sandbox/index.js';
 import type { AirlockCallContext } from '../../airlock/context.js';
 import type { AirlockActivityEvent } from '../../activity/stream.js';
-import type { Grant, GrantOption, GrantSpec, ToolTier } from '../grants.js';
+import type { Grant, GrantOption, ToolTier } from '../grants.js';
 
 export interface HitlNotification {
   id: string;
@@ -17,8 +18,8 @@ export interface HitlNotification {
   badgeCount?: number;
   sandbox?: SandboxDisplayInfo;
   context?: AirlockCallContext;
-  /** call (default) = one gated tool call; plan = several calls approved together; question = ask_user. */
-  kind?: 'call' | 'plan' | 'question';
+  /** call (default) = one gated tool call; plan = several calls approved together; question = ask_user; result = share a held read. */
+  kind?: 'call' | 'plan' | 'question' | 'result';
   /** sync = caller waits for decision; async = caller got immediate pending response and retries. */
   mode?: 'sync' | 'async';
   tier?: ToolTier;
@@ -55,9 +56,9 @@ export interface HitlProvider {
 }
 
 export interface ApprovalApi {
-  approve(id: string, options?: { grant?: GrantSpec }): void;
+  approve(id: string, options?: ApproveOptions): void;
   deny(id: string, reason?: string): void;
-  approveByCode(code: string, options?: { grant?: GrantSpec }): void;
+  approveByCode(code: string, options?: ApproveOptions): void;
   denyByCode(code: string, reason?: string): void;
   listGrants?(agentId?: string): Grant[];
   revokeGrant?(id: string): boolean;

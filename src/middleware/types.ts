@@ -15,6 +15,8 @@ export interface ToolCallContext {
   meta: Record<string, unknown>;
   deps: MiddlewareDeps;
   startedAt: number;
+  /** Resolved provider tool bound to this read review, never forwarded upstream. */
+  reviewTarget?: string;
   /** Signals that the transport/session has been closed. */
   signal?: AbortSignal;
   /** Sends an MCP progress notification, when the client asked for progress on this call. */

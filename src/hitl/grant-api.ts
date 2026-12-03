@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { GrantSpecError, type HitlEngine } from './engine.js';
+import { GrantSpecError, ResultReviewRequiredError, type HitlEngine } from './engine.js';
 import type { Grant, GrantScope, GrantSpec } from './grants.js';
 
 /** Request-body parsing and routes shared by the management API and the mobile API. */
@@ -146,16 +146,21 @@ export function approveWithGrant(
   engine: HitlEngine,
   id: string,
   spec: GrantSpec | undefined,
-  reply: FastifyReply
+  reply: FastifyReply,
+  reviewToken?: string
 ): Record<string, unknown> {
   try {
-    const outcome = engine.approve(id, spec ? { grant: spec } : undefined);
+    const outcome = engine.approve(id, { grant: spec, reviewToken });
     return {
       ok: true,
       approved: outcome?.approved ?? [id],
       ...(outcome?.grant ? { grant: serializeGrant(outcome.grant) } : {}),
     };
   } catch (err) {
+    if (err instanceof ResultReviewRequiredError) {
+      reply.code(409);
+      return { error: err.message };
+    }
     if (err instanceof GrantSpecError) {
       reply.code(400);
       return { error: err.message };

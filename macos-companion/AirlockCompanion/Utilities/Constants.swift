@@ -45,6 +45,8 @@ enum Constants {
         static let approvalRequest = "APPROVAL_REQUEST"
         /// Approve/Deny only: escalated requests, plans and questions get no "allow" shortcuts.
         static let approvalRequestPlain = "APPROVAL_REQUEST_PLAIN"
+        static let resultReview = "APPROVAL_RESULT_REVIEW"
+        static let reviewAction = "REVIEW_RESULT"
         static let approveAction = "APPROVE_ACTION"
         static let allowOneHourAction = "ALLOW_ONE_HOUR_ACTION"
         static let alwaysAllowAction = "ALWAYS_ALLOW_ACTION"

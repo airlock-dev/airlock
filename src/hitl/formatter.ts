@@ -30,6 +30,9 @@ function grantHint(req: HitlNotification): string | undefined {
 
 export function formatNotification(req: HitlNotification): string {
   const timeoutMin = Math.round(req.timeoutMs / 60000);
+  if (req.kind === 'result') {
+    return `Share the result of ${req.tool} with ${req.agentId}? Open the dashboard or companion to review and share it. To withhold, reply with deny ${req.code}`;
+  }
   if (req.kind === 'plan') {
     return [
       `🔒 APPROVE PLAN? [${req.code}]`,

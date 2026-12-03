@@ -34,14 +34,27 @@ final class RenderSnapshotTests: XCTestCase {
         try await render(ActiveGrantsView(grants: grants, isExpanded: .constant(true), onRevoke: { _ in }), to: "\(dir)/mac-grants.png")
     }
 
-    private func detail(_ request: ApprovalRequest) -> some View {
+    func testRenderHeldResult() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["AIRLOCK_RENDER_DIR"] else {
+            throw XCTSkip("AIRLOCK_RENDER_DIR not set")
+        }
+        let json = #"{"id":"fixture","code":"REVIEW42","agentId":"researcher","tool":"messages/search","args":{"query":"workshop"},"timeoutMs":0,"kind":"result"}"#
+        let request = try JSONDecoder().decode(ApprovalRequest.self, from: Data(json.utf8))
+        try await render(RequestCardView(request: request, onShowDetails: {}, onApprove: {}, onDeny: {}), to: "\(dir)/mac-queue.png")
+        try await render(detail(request, loadPreview: { _ in
+            ApprovalPreview(status: "ready", reviewToken: "fixture", tool: "messages/search", text: "Rowan · Thursday workshop\nMeet us in the library at 10.")
+        }), to: "\(dir)/mac-result.png", height: 620)
+    }
+
+    private func detail(_ request: ApprovalRequest, loadPreview: ((String) async throws -> ApprovalPreview)? = nil) -> some View {
         RequestDetailView(
             request: request,
-            onApprove: {},
+            onApprove: { _ in },
             onDeny: {},
             onApproveWithGrant: { _ in },
             onDismiss: {},
-            argsScrollView: .constant(nil)
+            argsScrollView: .constant(nil),
+            loadPreview: loadPreview
         )
     }
 

@@ -557,6 +557,8 @@ export const ToolOverride = z
      * `airlock-upload://<id>` reference and Airlock annotates the tool description automatically.
      */
     uploads: z.record(z.string(), ToolUploadArgConfig).optional(),
+    /** Run a read once and hold its result for an individual disclosure decision. */
+    review_result: z.boolean().optional(),
     /**
      * Safety tier used by tier-scoped approval grants ("allow read-only gmail tools for 15m").
      * Overrides the tier derived from the tool's MCP annotations.
@@ -565,6 +567,29 @@ export const ToolOverride = z
   })
   .strict();
 export type ToolOverride = z.infer<typeof ToolOverride>;
+
+const ToolOverrides = z
+  .record(z.string(), ToolOverride)
+  .prefault({})
+  .superRefine((overrides, ctx) => {
+    for (const [name, override] of Object.entries(overrides)) {
+      if (!override.review_result) continue;
+      const target = override.alias_of ?? name;
+      if (
+        !name.includes('/') ||
+        name.includes('*') ||
+        name.startsWith('airlock/') ||
+        target.startsWith('airlock/') ||
+        (override.tier && override.tier !== 'read')
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [name, 'review_result'],
+          message: 'Result review requires an exact read-only provider/tool name.',
+        });
+      }
+    }
+  });
 
 export const AgentExecConfig = z
   .object({
@@ -827,7 +852,7 @@ export const AgentConfig = z
     deny: z.array(z.string()).default([]),
     events: AgentEventsConfig.optional(),
     tool_catalog: ToolCatalogConfig.optional(),
-    tool_overrides: z.record(z.string(), ToolOverride).prefault({}),
+    tool_overrides: ToolOverrides,
     arg_policy: ToolArgPolicyConfig.optional(),
     arg_scope: ArgScopeConfig.optional(),
     command_policy: CommandPolicyConfig.optional(),
@@ -859,7 +884,7 @@ export const ProfileConfig = z
     tool_catalog: ToolCatalogConfig.optional(),
     // Composes through `extends` alongside the permission lists, so a profile that grants a
     // provider's tools can also carry the notes an agent needs to use them correctly.
-    tool_overrides: z.record(z.string(), ToolOverride).prefault({}),
+    tool_overrides: ToolOverrides,
     arg_policy: ToolArgPolicyConfig.optional(),
     arg_scope: ArgScopeConfig.optional(),
     command_policy: CommandPolicyConfig.optional(),

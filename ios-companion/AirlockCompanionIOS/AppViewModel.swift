@@ -153,9 +153,10 @@ final class AppViewModel: ObservableObject {
         NotificationManager.shared.sendLocalDiagnosticNotification()
     }
 
-    func approve(_ approval: ApprovalRequest, remember: RememberMode? = nil, durationMs: Int? = nil) {
+    func approve(_ approval: ApprovalRequest, remember: RememberMode? = nil, durationMs: Int? = nil, reviewToken: String? = nil) {
+        guard !approval.isResultReview || reviewToken != nil else { return }
         Task {
-            await decide(approval, decision: .approved, remember: remember, durationMs: durationMs)
+            await decide(approval, decision: .approved, remember: remember, durationMs: durationMs, reviewToken: reviewToken)
         }
     }
 
@@ -290,7 +291,8 @@ final class AppViewModel: ObservableObject {
         decision: ApprovalDecision,
         remember: RememberMode? = nil,
         durationMs: Int? = nil,
-        grant: GrantRequest? = nil
+        grant: GrantRequest? = nil,
+        reviewToken: String? = nil
     ) async {
         guard let client else { return }
         pending.removeAll { $0.id == approval.id }
@@ -301,7 +303,8 @@ final class AppViewModel: ObservableObject {
                 remember: remember,
                 durationMs: durationMs,
                 reason: decision == .denied ? "Denied from iOS" : nil,
-                grant: grant
+                grant: grant,
+                reviewToken: reviewToken
             )
             // A new grant can auto-approve other pending requests it now covers.
             let resolved = Set(response.approved ?? [])

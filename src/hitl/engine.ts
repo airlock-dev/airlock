@@ -19,8 +19,8 @@ const log = childLogger('hitl-engine');
 
 export type HitlResult = 'approved' | 'denied' | 'timeout' | 'cancelled';
 export type ApprovalMode = 'sync' | 'async';
-/** call = a gated tool call; plan = several calls approved up front; question = airlock/ask_user. */
-export type ApprovalKind = 'call' | 'plan' | 'question';
+/** call = a gated tool call; plan = several calls approved up front; question = airlock/ask_user; result = share a held read. */
+export type ApprovalKind = 'call' | 'plan' | 'question' | 'result';
 
 export interface ApprovalGrantMeta {
   grantId?: string;
@@ -44,6 +44,7 @@ export interface PlanEntry {
 }
 
 export interface ApproveOptions {
+  reviewToken?: string;
   /** Turn this approval into a grant that also covers future (and currently pending) calls. */
   grant?: GrantSpec;
 }
@@ -55,6 +56,11 @@ export interface ApproveOutcome {
 }
 
 export class GrantSpecError extends Error {}
+export class ResultReviewRequiredError extends Error {
+  constructor() {
+    super('Open this result in the approval details before sharing it.');
+  }
+}
 
 interface PendingRequest {
   id: string;
@@ -75,6 +81,9 @@ interface PendingRequest {
   expiresAt?: string;
   result: Promise<HitlResult>;
   resolve: (result: HitlResult) => void;
+  /** Operator-only, memory-only display of the held result. */
+  reviewText?: string;
+  reviewToken?: string;
   ticket?: HitlTicket;
   timer?: NodeJS.Timeout; // undefined when timeoutMs === 0 (no timeout)
 }
@@ -194,6 +203,7 @@ export class HitlEngine implements ApprovalApi {
     escalationReason?: string;
     sandbox?: SandboxDisplayInfo;
     kind?: ApprovalKind;
+    reviewText?: string;
     mode?: ApprovalMode;
     subject?: ApprovalSubject;
     plan?: PlanEntry[];
@@ -249,6 +259,9 @@ export class HitlEngine implements ApprovalApi {
       result,
       resolve,
       ticket,
+      ...(kind === 'result' && params.reviewText !== undefined
+        ? { reviewText: params.reviewText, reviewToken: generateId() }
+        : {}),
     };
     this.track(req, this.timeoutMs);
 
@@ -287,6 +300,7 @@ export class HitlEngine implements ApprovalApi {
   approveByCode(code: string, options?: ApproveOptions): ApproveOutcome | undefined {
     const batchId = this.batchByCode.get(code);
     if (batchId) {
+      if (options?.reviewToken !== undefined) throw new ResultReviewRequiredError();
       if (options?.grant) {
         throw new GrantSpecError(
           'A grant needs a single request: approve one request with a duration, not the batch'
@@ -460,7 +474,9 @@ export class HitlEngine implements ApprovalApi {
 
   getPreviewRequest(
     id: string
-  ): Pick<PendingRequest, 'id' | 'agentId' | 'tool' | 'args'> | undefined {
+  ):
+    | Pick<PendingRequest, 'id' | 'agentId' | 'tool' | 'args' | 'reviewText' | 'reviewToken'>
+    | undefined {
     return this.pending.get(id);
   }
 
@@ -607,6 +623,9 @@ export class HitlEngine implements ApprovalApi {
   }
 
   private approveWithOptions(req: PendingRequest, options?: ApproveOptions): ApproveOutcome {
+    if (options?.reviewToken !== req.reviewToken || (req.kind === 'result' && !req.reviewToken)) {
+      throw new ResultReviewRequiredError();
+    }
     // Validate the grant before approving so a bad spec rejects the whole decision.
     const spec = options?.grant;
     const scope = spec ? this.scopeFromSpec(req, spec) : undefined;

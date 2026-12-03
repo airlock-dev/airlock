@@ -184,7 +184,7 @@ export interface PendingApproval {
   createdAt: string;
   expiresAt?: string;
   timeoutMs: number;
-  kind: 'call' | 'plan' | 'question';
+  kind: 'call' | 'plan' | 'question' | 'result';
   mode?: 'sync' | 'async';
   tier?: ToolTier;
   provider?: string;
@@ -197,6 +197,7 @@ export interface PendingApproval {
 }
 
 export interface DecideOptions {
+  reviewToken?: string;
   remember?: 'always' | 'temporary';
   grantScope?: 'tool' | 'tier' | 'provider' | 'profile';
   grantTier?: 'read' | 'write';

@@ -84,6 +84,7 @@ final class AppViewModel: ObservableObject {
     private var apiClient: AirlockAPIClient
     private let updateChecker: UpdateChecker
     private let tokenStore = KeychainTokenStore()
+    @Published var detailRequest: ApprovalRequest?
     var onSettingsChanged: (() -> Void)?
     private var sseTask: Task<Void, Never>?
     private var updateCheckTask: Task<Void, Never>?
@@ -175,7 +176,8 @@ final class AppViewModel: ObservableObject {
         try await apiClient.approvalPreview(id: id)
     }
 
-    func approve(id: String, remember: ApprovalRememberMode? = nil, durationMs: Int? = nil, grant: GrantSpec? = nil) {
+    func approve(id: String, remember: ApprovalRememberMode? = nil, durationMs: Int? = nil, grant: GrantSpec? = nil, reviewToken: String? = nil) {
+        guard seenRequests[id]?.isResultReview != true || reviewToken != nil else { return }
         guard !markExpiredIfNeeded(id: id) else { return }
         let code = seenRequests[id]?.code ?? id
         moveToResolved(id: id, action: "approved")
@@ -185,7 +187,7 @@ final class AppViewModel: ObservableObject {
         let createsGrant = grant != nil || remember == .temporary
         Task { [weak self] in
             do {
-                let outcome = try await client.approve(id: id, remember: remember, durationMs: durationMs, grant: grant)
+                let outcome = try await client.approve(id: id, remember: remember, durationMs: durationMs, grant: grant, reviewToken: reviewToken)
                 await MainActor.run {
                     guard let self else { return }
                     self.lastNotificationActionError = ""

@@ -214,6 +214,7 @@ function oneLineSummary(request: HitlNotification): string {
 }
 
 function approvalBody(request: HitlNotification): string {
+  if (request.kind === 'result') return `Review the held result of ${request.tool}.`;
   const entries = Object.entries(request.args).sort(([a], [b]) => a.localeCompare(b));
   const contextLines = [
     request.escalated

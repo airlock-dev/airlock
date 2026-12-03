@@ -3,7 +3,7 @@ import SwiftUI
 
 struct RequestDetailView: View {
     let request: ApprovalRequest
-    let onApprove: () -> Void
+    let onApprove: (String?) -> Void
     let onDeny: () -> Void
     var onApproveWithGrant: ((GrantSpec) -> Void)? = nil
     let onDismiss: () -> Void
@@ -85,7 +85,7 @@ struct RequestDetailView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            Text(verbatim: "Fetched via \(preview.tool ?? "")\(preview.truncated == true ? " · Truncated" : "")")
+                            Text(verbatim: request.isResultReview ? "Result to share" : "Fetched via \(preview.tool ?? "")\(preview.truncated == true ? " · Truncated" : "")")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         .padding(10)
@@ -187,12 +187,15 @@ struct RequestDetailView: View {
             }
 
             ApproveRejectButtons(
-                onApprove: { onApprove(); onDismiss() },
+                onApprove: { onApprove(preview?.shareToken); onDismiss() },
                 onDeny:    { onDeny();    onDismiss() },
                 fontSize: 14,
                 verticalPadding: 9,
                 cornerRadius: 8,
+                approveEnabled: !request.isResultReview || preview?.shareToken != nil,
+                approveShortcut: request.isResultReview ? nil : "A",
                 approveLabel: request.approveLabel,
+                denyLabel: request.isResultReview ? "Withhold" : "Deny",
                 grantOptions: request.escalated ? [] : request.grantOptions,
                 onApproveWithGrant: onApproveWithGrant.map { approve in
                     { spec in approve(spec); onDismiss() }
@@ -211,8 +214,9 @@ struct RequestDetailView: View {
                 let fetched = try await loadPreview(request.id)
                 try Task.checkCancellation()
                 preview = fetched
+                if request.isResultReview && fetched.shareToken == nil { previewError = "Held result unavailable." }
             } catch {
-                if !Task.isCancelled { previewError = "Preview unavailable. You can still approve or deny this request." }
+                if !Task.isCancelled { previewError = "Preview unavailable." }
             }
         }
     }

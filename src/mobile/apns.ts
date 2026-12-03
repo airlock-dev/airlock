@@ -62,7 +62,7 @@ export interface ApnsApprovalContext {
   args: Array<{ key: string; value: string }>;
   timeoutMs: number;
   expiresAt?: string;
-  kind?: 'call' | 'plan' | 'question';
+  kind?: 'call' | 'plan' | 'question' | 'result';
   tier?: string;
   provider?: string;
   escalated?: boolean;
@@ -426,6 +426,7 @@ export function approvalPayloadJson(
 function approvalCategory(approval: ApnsApprovalPayload): string {
   if (approval.batch) return 'AIRLOCK_APPROVAL_BATCH';
   const context = approval.context;
+  if (context?.kind === 'result') return 'AIRLOCK_APPROVAL_RESULT';
   const routine =
     approval.tool !== 'airlock/ask_user' &&
     (context?.kind ?? 'call') === 'call' &&
@@ -435,6 +436,7 @@ function approvalCategory(approval: ApnsApprovalPayload): string {
 
 function approvalAlertTitle(approval: ApnsApprovalPayload): string {
   if (approval.batch) return `${approval.agentId}: ${approval.batch.size} approvals`;
+  if (approval.context?.kind === 'result') return `Share a result with ${approval.agentId}?`;
   if (approval.tool === 'airlock/ask_user') {
     const question = approval.context?.args.find((arg) =>
       ['question', 'title', 'message'].includes(arg.key)

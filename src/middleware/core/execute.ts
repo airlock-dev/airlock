@@ -45,6 +45,15 @@ export function executeMiddleware(): Middleware {
         `Tool not available: ${ctx.toolName}`
       );
     }
+    if (registry.resultReviewTarget?.(ctx.agentId, ctx.toolName) !== ctx.reviewTarget) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidRequest,
+        'Result review policy changed. Request this call again.'
+      );
+    }
+    if (ctx.reviewTarget && ctx.signal?.aborted) {
+      throw new ProtocolError(ProtocolErrorCode.InvalidRequest, 'Read cancelled before dispatch.');
+    }
     const limits = resolveLimits(ctx.agentConfig.limits, ctx.deps.securityConfig?.limits);
 
     // Per-agent execution concurrency cap — one agent cannot monopolize the upstream pool /
@@ -102,7 +111,12 @@ export function executeMiddleware(): Middleware {
       };
     } catch (err) {
       const duration = Date.now() - ctx.startedAt;
-      const error = err instanceof Error ? err.message : String(err);
+      // Provider exceptions can contain the entire private response.
+      const error = ctx.reviewTarget
+        ? 'Read failed before the result could be reviewed.'
+        : err instanceof Error
+          ? err.message
+          : String(err);
       auditLogger.log({
         agent_id: ctx.agentId,
         request_id: ctx.callId,
@@ -113,7 +127,7 @@ export function executeMiddleware(): Middleware {
         duration_ms: duration,
       });
       // Preserve an already-typed McpError (e.g. the execution timeout) instead of masking it.
-      if (err instanceof ProtocolError) throw err;
+      if (!ctx.reviewTarget && err instanceof ProtocolError) throw err;
       throw new ProtocolError(ProtocolErrorCode.InternalError, error);
     } finally {
       const n = (executing.get(ctx.agentId) ?? 1) - 1;

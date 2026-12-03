@@ -17,6 +17,49 @@ When an agent calls a tool in its `ask` list:
 No special client support is needed. The agent just sees a tool call that takes longer to respond.
 If your client times out long tool calls, use [async mode](#async-approvals).
 
+## Read, then ask to share
+
+For an email read or a message search, you can let Airlock fetch the data and decide whether
+the requesting agent may receive it. Enable result review on individual tools in an agent or
+profile:
+
+```yaml
+agents:
+  researcher:
+    ask: [mail/read_email, messages/search]
+    tool_overrides:
+      mail/read_email: { review_result: true }
+      messages/search: { review_result: true }
+```
+
+Open the request in the dashboard or a companion app to see the held result. **Share result**
+becomes available when the complete preview loads. Sharing releases that snapshot to the original
+call. You can **Withhold** immediately. Notifications and queue shortcuts let you open or withhold
+a result. In chat and the terminal, open an operator dashboard or companion to share it.
+For API clients, include the preview's `reviewToken` in the JSON body of the approval. A missing
+or mismatched token returns HTTP 409 and leaves the result pending.
+Opening the details repeatedly and sharing the result never repeat the lookup. Configured
+response processing, such as redaction, wrapping or summarization, runs after release.
+
+![Dashboard showing a held email body and the Share result and Withhold buttons](/images/read-result-review/desktop.png)
+
+The [iPhone detail view](/images/read-result-review/iphone.png) shows the search hits before sharing.
+The [macOS queue](/images/read-result-review/mac-queue.png) lets you open the result or withhold it immediately.
+
+- Choose tools you trust to run before the decision. The lookup has already reached the
+  provider when you press Withhold. Tools must have the `read` tier (from the provider or an
+  operator's `tier: read` override). An explicit upstream `readOnlyHint: false` blocks dispatch.
+- Ordinary `ask` uses one prompt on the return path. A separate input security check can still
+  require approval before execution. An `allow` rule still requires the configured result
+  review, and a `deny` rule blocks the read. Aliases inherit review from the provider tool.
+- Each result needs an individual decision. Grants, preapproved plans, and bulk approvals
+  cannot share it. The original call stays open even when the agent uses async approvals for
+  other requests. Disconnecting, restarting the gateway, or timing out discards the result.
+- Airlock keeps the snapshot in memory. Notifications, the pending list, and audit records
+  carry request details and the decision. Only the operator detail endpoint serves the body.
+  Results above 128 KiB (formatted JSON) and responses with embedded images, audio, or binary
+  resources are withheld in full. A queue of 128 pending approvals also withholds new results.
+
 ## Approval providers
 
 | Provider        | Config `type` | Best for                                                       |

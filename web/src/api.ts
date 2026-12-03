@@ -86,7 +86,10 @@ export const api = {
     if (options.grantProfile) params.set('grant_profile', options.grantProfile);
     if (options.durationMs) params.set('duration_ms', String(options.durationMs));
     if (options.maxUses) params.set('max_uses', String(options.maxUses));
-    return post<unknown>(`/${action}?${params}`);
+    return post<unknown>(
+      `/${action}?${params}`,
+      options.reviewToken ? { reviewToken: options.reviewToken } : undefined
+    );
   },
   approvalPreview: (id: string) =>
     post<Record<string, unknown>>(`/approval-preview/${encodeURIComponent(id)}`),

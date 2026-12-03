@@ -86,6 +86,32 @@ describe('mobileApiPlugin', () => {
     rmSync(dir, { recursive: true });
   });
 
+  it('requires the held preview token on a mobile share, even after fetching it', async () => {
+    const ticket = engine.create({
+      agentId: 'reader',
+      tool: 'records/read',
+      args: {},
+      kind: 'result',
+      reviewText: 'Synthetic result',
+    });
+    const headers = { authorization: 'Bearer admin-secret' };
+    const url = `/mobile/approvals/${ticket.id}`;
+    const share = (reviewToken?: string) =>
+      app.inject({
+        method: 'POST',
+        url: url + '/decision',
+        headers,
+        payload: { decision: 'approved', reviewToken },
+      });
+    expect((await share()).statusCode).toBe(409);
+    const preview = await app.inject({ method: 'POST', url: url + '/preview', headers });
+    const { reviewToken } = preview.json<{ reviewToken: string }>();
+    expect(reviewToken).toBeTruthy();
+    expect((await share()).statusCode).toBe(409);
+    expect((await share(reviewToken)).statusCode).toBe(200);
+    expect(await ticket.result).toBe('approved');
+  });
+
   it('shares pending previews across authenticated companion reads without publishing content', async () => {
     const registered = (
       await app.inject({

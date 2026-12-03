@@ -332,6 +332,23 @@ export class ToolRegistry {
     return tierFromAnnotations(this.cachedTools.find((t) => t.name === resolved)?.annotations);
   }
 
+  /** Resolved tool if eligible, null if configured on an unsafe target, undefined if disabled. */
+  resultReviewTarget(agentId: string, tool: string): string | null | undefined {
+    const overrides = this.agents[agentId]?.tool_overrides;
+    const target = this.resolveToolName(tool, agentId);
+    if (!overrides?.[tool]?.review_result && !overrides?.[target]?.review_result) return;
+    const upstream = this.cachedTools.find((entry) => entry.name === target);
+    if (
+      !upstream ||
+      upstream.annotations?.readOnlyHint === false ||
+      this.toolTier(agentId, tool) !== 'read' ||
+      target.startsWith('airlock/')
+    ) {
+      return null;
+    }
+    return target;
+  }
+
   resolveToolName(namespacedName: string, agentId: string): string {
     const agent = this.agents[agentId];
     return agent?.tool_overrides?.[namespacedName]?.alias_of ?? namespacedName;

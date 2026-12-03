@@ -5,6 +5,7 @@ import { allowlistMiddleware } from './core/allowlist.js';
 import { execPolicyMiddleware } from './core/exec-policy.js';
 import { commandPolicyMiddleware } from './core/command-policy.js';
 import { hitlGateMiddleware } from './core/hitl-gate.js';
+import { readResultReviewMiddleware } from './core/read-result-review.js';
 import { executeMiddleware } from './core/execute.js';
 import { sandboxMiddleware } from './core/sandbox.js';
 import { schemaValidatorMiddleware } from './core/schema-validator.js';
@@ -152,7 +153,7 @@ export function buildInProcessMiddlewareChain(agentConfig: AgentConfig): Middlew
  * Builds the complete middleware chain for an agent.
  *
  * Core zone (fixed order, always present):
- *   allowlist → exec-policy → command-policy → schema-validator → arg-policy → [detectors from config] → sandbox → hitl-gate → execute
+ *   allowlist → exec-policy → command-policy → schema-validator → arg-policy → [detectors from config] → sandbox → read-result-review → hitl-gate → execute
  *
  * Post zone (user-configurable, wraps around core):
  *   Applied in config order, each wraps the downstream response
@@ -176,7 +177,7 @@ export function buildMiddlewareChain(agentConfig: AgentConfig): Middleware {
   const detectors = coreUserMiddleware.filter((m) => m.name !== 'schema-validator');
 
   // Core zone: fixed security-critical order
-  //   allowlist → exec-policy → command-policy → schema-validator → arg-policy → upload-policy → [detectors] → sandbox → hitl-gate → execute
+  //   allowlist → exec-policy → command-policy → schema-validator → arg-policy → upload-policy → [detectors] → sandbox → read-result-review → hitl-gate → execute
   const coreMiddlewares: Middleware[] = [
     allowlistMiddleware(),
     execPolicyMiddleware(),
@@ -186,6 +187,7 @@ export function buildMiddlewareChain(agentConfig: AgentConfig): Middleware {
     uploadPolicyMiddleware(),
     ...detectors.map((m) => withToolFilter(resolveMiddleware(m), m)),
     sandboxMiddleware(),
+    readResultReviewMiddleware(),
     hitlGateMiddleware(),
     executeMiddleware(),
   ];

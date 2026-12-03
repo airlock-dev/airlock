@@ -53,7 +53,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 }
 
 @MainActor
-final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
+final class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
+    struct ResultReview: Identifiable { let id: String }
+    @Published var resultToReview: ResultReview?
+
     static let shared = NotificationManager()
 
     private override init() {
@@ -64,7 +67,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.setNotificationCategories([
-            approvalCategory, approvalPlainCategory, approvalBatchCategory, activityCategory,
+            approvalCategory, approvalPlainCategory, approvalResultCategory, approvalBatchCategory, activityCategory,
         ])
     }
 
@@ -155,7 +158,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// Single-approval categories: routine calls, and plans/questions/flagged calls (approve or deny only).
-    static let singleApprovalCategories: Set<String> = ["AIRLOCK_APPROVAL", "AIRLOCK_APPROVAL_PLAIN"]
+    static let singleApprovalCategories: Set<String> = ["AIRLOCK_APPROVAL", "AIRLOCK_APPROVAL_PLAIN", "AIRLOCK_APPROVAL_RESULT"]
 
     /// Plans, questions and flagged calls: no "Allow 1 Hour"/"Always Allow", which remember the tool.
     private var approvalPlainCategory: UNNotificationCategory {
@@ -176,6 +179,12 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
             intentIdentifiers: [],
             options: []
         )
+    }
+
+    private var approvalResultCategory: UNNotificationCategory {
+        let review = UNNotificationAction(identifier: "REVIEW", title: "Review", options: [.foreground, .authenticationRequired])
+        let withhold = UNNotificationAction(identifier: "DENY", title: "Withhold", options: [.destructive, .authenticationRequired])
+        return UNNotificationCategory(identifier: "AIRLOCK_APPROVAL_RESULT", actions: [review, withhold], intentIdentifiers: [], options: [])
     }
 
     private var approvalBatchCategory: UNNotificationCategory {
@@ -255,6 +264,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         let approvalId = userInfo["approval_id"] as? String
         guard let approvalId else {
             UserDefaults.standard.set("Notification did not include an approval id.", forKey: "lastNotificationActionError")
+            postRefresh()
+            return
+        }
+
+        if response.notification.request.content.categoryIdentifier == "AIRLOCK_APPROVAL_RESULT",
+           response.actionIdentifier == "REVIEW" || response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            resultToReview = ResultReview(id: approvalId)
             postRefresh()
             return
         }

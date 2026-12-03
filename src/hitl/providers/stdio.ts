@@ -26,7 +26,7 @@ export class StdioHitlProvider implements HitlProvider {
         parsed.type === 'approve' ? 'Approve received via stdio' : 'Deny received via stdio'
       );
       applyApprovalCommand(this.approvalApi, parsed, (err) =>
-        log.warn({ err, code: parsed.code }, 'Grant rejected; approved the single request only')
+        log.warn({ err, code: parsed.code }, 'Approval command restricted')
       );
     });
     log.info('Stdio HITL provider ready. Type: approve <CODE> or deny <CODE>');

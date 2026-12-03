@@ -4,6 +4,7 @@ import UserNotifications
 
 @MainActor
 final class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
+    var onReview: ((String) -> Void)?
     var onAction: ((String, String, ApprovalRememberMode?, Int?) -> Void)?
     var onError: ((String) -> Void)?
     private var notificationCenter: UNUserNotificationCenter?
@@ -85,7 +86,11 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
             options: []
         )
 
-        center.setNotificationCategories([category, plainCategory])
+        let review = UNNotificationAction(identifier: Constants.NotificationCategory.reviewAction, title: "Review", options: [.foreground])
+        let withhold = UNNotificationAction(identifier: Constants.NotificationCategory.denyAction, title: "Withhold", options: [.destructive])
+        let resultCategory = UNNotificationCategory(identifier: Constants.NotificationCategory.resultReview,
+                                                    actions: [review, withhold], intentIdentifiers: [], options: [])
+        center.setNotificationCategories([category, plainCategory, resultCategory])
     }
 
     func showNotification(for request: ApprovalRequest, soundEnabled: Bool = true) {
@@ -107,9 +112,13 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         if !lines.isEmpty {
             content.body = lines.joined(separator: "\n")
         }
-        content.categoryIdentifier = request.escalated || request.isPlan || request.isUserQuestion
-            ? Constants.NotificationCategory.approvalRequestPlain
-            : Constants.NotificationCategory.approvalRequest
+        if request.isResultReview {
+            content.categoryIdentifier = Constants.NotificationCategory.resultReview
+        } else {
+            content.categoryIdentifier = request.escalated || request.isPlan || request.isUserQuestion
+                ? Constants.NotificationCategory.approvalRequestPlain
+                : Constants.NotificationCategory.approvalRequest
+        }
         content.userInfo = [
             "approval_id": request.id,
             "code": request.code
@@ -187,6 +196,12 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         }
 
         let actionIdentifier = response.actionIdentifier
+        if response.notification.request.content.categoryIdentifier == Constants.NotificationCategory.resultReview,
+           actionIdentifier == Constants.NotificationCategory.reviewAction || actionIdentifier == UNNotificationDefaultActionIdentifier {
+            Task { @MainActor in self.onReview?(approvalId) }
+            completionHandler()
+            return
+        }
         let action: String?
         let remember: ApprovalRememberMode?
         let durationMs: Int?

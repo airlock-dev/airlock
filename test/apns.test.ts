@@ -118,6 +118,10 @@ describe('APNs approval notifications', () => {
           context: { ...context, kind: 'plan' },
         },
       ],
+      [
+        'AIRLOCK_APPROVAL_RESULT',
+        { ...base, id: 'r', tool: 'records/read', context: { ...context, kind: 'result' } },
+      ],
       ['AIRLOCK_APPROVAL_PLAIN', { ...base, id: 'q', tool: 'airlock/ask_user' }],
       [
         'AIRLOCK_APPROVAL_PLAIN',

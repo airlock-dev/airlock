@@ -26,6 +26,19 @@ describe('TUI approval provider', () => {
     expect(exit).not.toHaveBeenCalled();
   });
 
+  it('leaves held results pending on approve and grant shortcuts', () => {
+    const item = { req: { kind: 'result', code: 'REVIEW42' }, status: 'pending' };
+    const approveByCode = vi.fn();
+    const provider = Object.assign(makeProvider(), {
+      selected: 0,
+      items: [item],
+      approvalApi: { approveByCode },
+    });
+    for (const key of ['a', 't']) provider.handleKey(key);
+    expect(approveByCode).not.toHaveBeenCalled();
+    expect(item.status).toBe('pending');
+  });
+
   it('does not open /dev/tty in the constructor or crash init() when headless', async () => {
     const provider = new TuiHitlProvider({
       approve: () => undefined,

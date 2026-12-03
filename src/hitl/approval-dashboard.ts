@@ -5,7 +5,7 @@ import { VERSION } from '../version.js';
 import type { ApprovalStreamHub } from './approval-stream.js';
 import type { ApprovalApi, HitlNotification } from './providers/types.js';
 import type { ApprovalPreviewReader } from './preview.js';
-import { GrantSpecError } from './engine.js';
+import { GrantSpecError, ResultReviewRequiredError } from './engine.js';
 import { parseGrantSpecInput, rememberToGrantSpec, serializeGrant } from './grant-api.js';
 
 const log = childLogger('hitl-dashboard');
@@ -123,8 +123,14 @@ export class ApprovalDashboardRoutes {
     // Approve (validating any grant) before persisting an "always" rule, so a rejected grant never
     // leaves a permanent config change behind.
     try {
-      this.approvalApi.approveByCode(code, grant.spec ? { grant: grant.spec } : undefined);
+      const reviewToken = (request.body as { reviewToken?: string } | undefined)?.reviewToken;
+      const options = grant.spec || reviewToken ? { grant: grant.spec, reviewToken } : undefined;
+      this.approvalApi.approveByCode(code, options);
     } catch (err) {
+      if (err instanceof ResultReviewRequiredError) {
+        reply.code(409);
+        return { error: err.message };
+      }
       if (err instanceof GrantSpecError) {
         reply.code(400);
         return { error: err.message };

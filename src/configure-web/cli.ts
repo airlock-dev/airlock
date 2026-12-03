@@ -1007,7 +1007,7 @@ interface RemotePendingApproval {
   tool: string;
   args: Record<string, unknown>;
   context?: { reason?: string; note?: string };
-  kind?: 'call' | 'plan' | 'question';
+  kind?: 'call' | 'plan' | 'question' | 'result';
   mode?: 'sync' | 'async';
   tier?: 'read' | 'write' | 'destructive';
   provider?: string;
@@ -1238,7 +1238,8 @@ function registerRemoteGatewayRoutes(
       if (persistRemember && key === 'remember') continue;
       params.set(key, value);
     }
-    const forwarded = await forwardRemoteDecision(remoteGateway, 'approve', params);
+    const reviewToken = (request.body as { reviewToken?: string } | undefined)?.reviewToken;
+    const forwarded = await forwardRemoteDecision(remoteGateway, 'approve', params, reviewToken);
     if (forwarded.error) return reply.code(forwarded.status).send({ error: forwarded.error });
 
     if (remembered) {
@@ -1343,11 +1344,15 @@ async function checkRememberAlways(
 async function forwardRemoteDecision(
   remoteGateway: RemoteGatewayOptions,
   action: 'approve' | 'deny',
-  params: URLSearchParams
+  params: URLSearchParams,
+  reviewToken?: string
 ): Promise<{ status: number; error?: string }> {
   try {
     const response = await remoteGatewayFetch(remoteGateway, `/${action}?${params.toString()}`, {
       method: 'POST',
+      ...(reviewToken
+        ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reviewToken }) }
+        : {}),
     });
     if (!response.ok) return { status: response.status, error: await remoteGatewayError(response) };
     return { status: 200 };
@@ -3092,6 +3097,7 @@ export const CLASSIC_HTML = `<!doctype html>
         agentId: request.agentId || request.agent_id || '',
         tool: request.tool || '',
         args: stripAirlockContext(args),
+        kind: request.kind || parseArgs(request.meta).kind,
         context,
         status: request.status || 'pending',
         createdAt: request.createdAt || request.created_at || '',
@@ -3152,7 +3158,7 @@ export const CLASSIC_HTML = `<!doctype html>
           openApprovalModal(row.dataset.id);
         });
       });
-      document.querySelectorAll('[data-approval-action]').forEach((button) => {
+      el('activityList').querySelectorAll('[data-approval-action]').forEach((button) => {
         button.addEventListener('click', (event) => {
           event.stopPropagation();
           actApproval(
@@ -3187,27 +3193,33 @@ export const CLASSIC_HTML = `<!doctype html>
         '<div class="log-cell">' + escapeHtml(question ? questionText(entry) : entry.tool) + '<br><span class="subtle">' + escapeHtml(question ? entry.tool : 'code ' + entry.code) + '</span></div>' +
         '<div class="log-cell"><span class="tag tag-warn">' + escapeHtml(question ? 'question' : entry.status) + '</span></div>' +
         '<pre class="log-args">' + escapeHtml(question ? questionPreview(entry) : approvalPreview(entry)) + '</pre>' +
-        '<div class="approval-actions">' + approvalButtons(entry.code, { remember: !question, approveLabel: question ? 'Confirm' : 'Approve' }) + '</div>' +
+        '<div class="approval-actions">' + approvalButtons(entry) + '</div>' +
       '</div>';
     }
 
-    function approvalButtons(code, options = {}) {
+    function approvalButtons(entry, inDetails = false) {
+      const code = entry.code;
+      const review = entry.kind === 'result';
       if (!state.approvals) return '';
-      const approveLabel = options.approveLabel || 'Approve';
-      const remember = options.remember !== false;
-      return '<button class="approve" data-approval-action="approve" data-code="' + escapeHtml(code) + '">' + escapeHtml(approveLabel) + '</button>' +
+      const approveLabel = review ? 'Share result' : isUserQuestion(entry) ? 'Confirm' : 'Approve';
+      const remember = !review && !isUserQuestion(entry);
+      const primary = review && !inDetails ? '<button>Review</button>' :
+        '<button class="approve" data-approval-action="approve" data-code="' + escapeHtml(code) + '"' + (review ? ' disabled' : '') + '>' + escapeHtml(approveLabel) + '</button>';
+      return primary +
         (remember ? '<button class="approve" data-approval-action="approve" data-code="' + escapeHtml(code) + '" data-remember="temporary" data-duration="3600000">Allow 1h</button>' : '') +
         (remember ? '<button class="approve" data-approval-action="approve" data-code="' + escapeHtml(code) + '" data-remember="always">Always Allow</button>' : '') +
-        '<button class="deny" data-approval-action="deny" data-code="' + escapeHtml(code) + '">Deny</button>';
+        '<button class="deny" data-approval-action="deny" data-code="' + escapeHtml(code) + '">' + (review ? 'Withhold' : 'Deny') + '</button>';
     }
 
-    async function actApproval(action, code, remember, durationMs) {
+    async function actApproval(action, code, remember, durationMs, reviewToken) {
       if (!code) return;
       const pending = findPendingApproval(code);
       const params = new URLSearchParams({ code });
       if (remember) params.set('remember', remember);
       if (durationMs) params.set('duration_ms', durationMs);
-      const response = await fetch('/' + action + '?' + params.toString(), { method: 'POST' });
+      const response = await fetch('/' + action + '?' + params.toString(), {
+        method: 'POST', ...(reviewToken ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reviewToken }) } : {})
+      });
       if (!response.ok) {
         let message = 'Approval request failed';
         try {
@@ -3246,16 +3258,17 @@ export const CLASSIC_HTML = `<!doctype html>
         (question ? '<div class="detail-label">Question</div><div>' + escapeHtml(questionText(pending)) + '</div>' : '') +
         (question && questionContext(pending) ? '<div class="detail-label">Context</div><div>' + escapeHtml(questionContext(pending)) + '</div>' : '') +
         '<div class="detail-label">Arguments</div><pre class="log-args">' + escapeHtml(prettyJson(pending.args)) + '</pre>';
-      el('approvalModalFooter').innerHTML = approvalButtons(pending.code, { remember: !question, approveLabel: question ? 'Confirm' : 'Approve' });
+      el('approvalModalFooter').innerHTML = approvalButtons(pending, true);
       el('approvalModal').classList.add('open');
-      if (!question && state.approvals) loadApprovalPreview(pending.id);
+      if (!question && state.approvals) loadApprovalPreview(pending.id, pending.kind === 'result');
       el('approvalModalFooter').querySelectorAll('[data-approval-action]').forEach((button) => {
         button.addEventListener('click', () => {
           actApproval(
             button.dataset.approvalAction,
             button.dataset.code,
             button.dataset.remember || '',
-            button.dataset.duration || ''
+            button.dataset.duration || '',
+            button.dataset.reviewToken
           ).catch((error) => alert(error.message));
         });
       });
@@ -3284,18 +3297,21 @@ export const CLASSIC_HTML = `<!doctype html>
       return group;
     }
 
-    async function loadApprovalPreview(id) {
+    async function loadApprovalPreview(id, review) {
       const target = el('approvalFetchedPreview');
       target.hidden = false;
       target.textContent = 'Loading fetched preview…';
       try {
         const response = await fetch('/approval-preview/' + encodeURIComponent(id), { method: 'POST' });
         if (state.currentApprovalId !== id || !target.isConnected) return;
-        if (response.status === 404) { target.hidden = true; return; }
+        if (response.status === 404 && !review) { target.hidden = true; return; }
         const preview = await response.json();
         if (state.currentApprovalId !== id || !target.isConnected) return;
         if (!response.ok) throw new Error(preview.error || 'Preview unavailable.');
-        if (preview.status === 'unavailable') { target.hidden = true; return; }
+        if (preview.status === 'unavailable') {
+          if (review) throw new Error('Held result unavailable.');
+          target.hidden = true; return;
+        }
         target.replaceChildren();
         if (preview.status === 'ready') {
           const content = document.createElement('div');
@@ -3309,8 +3325,13 @@ export const CLASSIC_HTML = `<!doctype html>
           } else { content.style.whiteSpace = 'pre-wrap'; content.textContent = preview.text; }
           const provenance = document.createElement('div');
           provenance.className = 'subtle';
-          provenance.textContent = 'Fetched via ' + preview.tool + (preview.truncated ? ' · Truncated' : '');
+          provenance.textContent = review ? 'Result to share' : 'Fetched via ' + preview.tool + (preview.truncated ? ' · Truncated' : '');
           target.append(content, provenance);
+          if (review && typeof preview.reviewToken === 'string') {
+            const share = el('approvalModalFooter').querySelector('[data-approval-action="approve"]');
+            share.dataset.reviewToken = preview.reviewToken;
+            share.disabled = false;
+          }
           if (Array.isArray(preview.requestedFields) && preview.requestedFields.length) {
             const heading = document.createElement('div');
             heading.className = 'subtle';
@@ -3331,6 +3352,8 @@ export const CLASSIC_HTML = `<!doctype html>
     function closeApprovalModal() {
       el('approvalModal').classList.remove('open');
       state.currentApprovalId = '';
+      el('approvalModalBody').replaceChildren();
+      el('approvalModalFooter').replaceChildren();
     }
 
     function isUserQuestion(entry) {

@@ -801,6 +801,7 @@ function awaitMessage(kind: string, status: string): string {
       if (kind === 'plan') {
         return 'Approved. Make each listed call now with exactly the same arguments; they will not prompt again.';
       }
+      if (kind === 'result') return 'The result was approved for the original call.';
       if (kind === 'question') return 'The user answered yes.';
       return 'Approved. Retry the original call now with identical arguments.';
     case 'denied':
