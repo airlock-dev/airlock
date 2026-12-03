@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.2](https://github.com/airlock-dev/airlock/compare/airlock-bot-v0.4.1...airlock-bot-v0.4.2) (2026-12-03)
+
+
+### Features
+
+* add compact MCP tool catalog mode and /mcp/compact routes ([3d3deea](https://github.com/airlock-dev/airlock/commit/3d3deeae2ba04f3594f29787044c94aee7692eee))
+* add compact MCP tool catalog mode and /mcp/compact routes ([9161461](https://github.com/airlock-dev/airlock/commit/9161461e79b30d1106cac1f0bd631988e162b98b))
+* **approvals:** review read results before sharing ([ff90fa6](https://github.com/airlock-dev/airlock/commit/ff90fa6d0e44a223dc10c49c0d3f9a74c84798b8))
+* **approvals:** review read results before sharing ([d4e9281](https://github.com/airlock-dev/airlock/commit/d4e9281dcfdc887dca7675a805af5700bb87d799))
+* **cli:** add airlock init, auto-starter config, and docs social preview card ([#218](https://github.com/airlock-dev/airlock/issues/218)) ([377de76](https://github.com/airlock-dev/airlock/commit/377de76bb6f56d92d552b7e26a283641dc34e3bf))
+
+
+### Bug Fixes
+
+* **companion:** eliminate idle CPU, hidden redraws, and cache churn ([65b2639](https://github.com/airlock-dev/airlock/commit/65b2639af8fa5bb0017c264814f63d0b410a0540))
+* **companion:** eliminate idle CPU, hidden redraws, and cache churn ([a905233](https://github.com/airlock-dev/airlock/commit/a905233626552add97c1bdda46ac783af3908eb4))
+* **config:** warn on wildcard keys in arg_policy and arg_dimensions.bindings ([#219](https://github.com/airlock-dev/airlock/issues/219)) ([dbf944a](https://github.com/airlock-dev/airlock/commit/dbf944aa9d0516c4b669bb54f6e34fc0ea8e2db5))
+* harden compact MCP isolation, search middleware, live revocation, and audit redaction ([6ee8f60](https://github.com/airlock-dev/airlock/commit/6ee8f600a9fe5a2b18d420c7d8984e883693a370))
+
 ## [0.4.1](https://github.com/airlock-dev/airlock/compare/airlock-bot-v0.4.0...airlock-bot-v0.4.1) (2026-11-26)
 
 
