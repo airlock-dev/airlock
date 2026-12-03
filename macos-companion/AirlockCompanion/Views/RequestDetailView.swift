@@ -14,6 +14,7 @@ struct RequestDetailView: View {
     @State private var preview: ApprovalPreview?
     @State private var previewLoading = false
     @State private var previewError: String?
+    @State private var highlighterReady = EmbeddedHighlighter.shared != nil
 
     private var sortedArgKeys: [String] { request.args.keys.sorted() }
 
@@ -175,6 +176,7 @@ struct RequestDetailView: View {
                                     .font(.system(size: 12, weight: .medium, design: .monospaced))
                                     .foregroundStyle(.secondary)
 
+                                let _ = highlighterReady
                                 CodeBlockView(attributedText: CodeHighlighter.highlightedString(for: value))
                                     .frame(minHeight: 80, idealHeight: 120, maxHeight: 220)
                                     .background(.quaternary.opacity(0.45))
@@ -204,6 +206,11 @@ struct RequestDetailView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            EmbeddedHighlighter.warmUp {
+                highlighterReady = true
+            }
+        }
         .task(id: request.id) {
             preview = nil
             previewError = nil
@@ -262,7 +269,12 @@ struct ScrollViewProbe: NSViewRepresentable {
         DispatchQueue.main.async {
             var v: NSView? = nsView.superview
             while let node = v {
-                if let sv = node as? NSScrollView { captured = sv; return }
+                if let sv = node as? NSScrollView {
+                    if captured !== sv {
+                        captured = sv
+                    }
+                    return
+                }
                 v = node.superview
             }
         }

@@ -53,7 +53,7 @@ final class UpdateChecker: Sendable {
     private let session: URLSession
     private let releasesURL: URL
 
-    init(session: URLSession = .shared, releasesURL: URL = Constants.Updates.releasesURL) {
+    init(session: URLSession = DashboardConnection.ephemeralSession, releasesURL: URL = Constants.Updates.releasesURL) {
         self.session = session
         self.releasesURL = releasesURL
     }

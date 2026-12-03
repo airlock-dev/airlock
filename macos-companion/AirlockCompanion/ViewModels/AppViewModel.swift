@@ -48,6 +48,8 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var appVersion: String
     @Published private(set) var availableUpdateVersion: String?
     @Published private(set) var updateCheckStatus: UpdateCheckStatus = .checking
+    @Published var showRecent: Bool = true
+    @Published var showGrants: Bool = true
 
     @AppStorage(Constants.UserDefaultsKeys.dashboardURL)
     var dashboardURL: String = Constants.defaultDashboardURL
@@ -89,10 +91,13 @@ final class AppViewModel: ObservableObject {
     private var sseTask: Task<Void, Never>?
     private var updateCheckTask: Task<Void, Never>?
     private var pendingMaintenanceTask: Task<Void, Never>?
+    private var pruneTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
     /// Lookup of all requests we've ever seen, so history always has metadata
     private var seenRequests: [String: ApprovalRequest] = [:]
     private var activityNotifications = ActivityNotificationGate()
+    private(set) var isPanelVisible = false
+    private var isStarted = false
 
     var pendingCount: Int { pendingRequests.count }
 
@@ -131,7 +136,16 @@ final class AppViewModel: ObservableObject {
         sseClient.$connectionState
             .removeDuplicates()
             .sink { [weak self] state in
-                self?.connectionState = state
+                guard let self else { return }
+                let becameConnected = state == .connected && self.connectionState != .connected
+                self.connectionState = state
+                if becameConnected && self.isStarted {
+                    Task { [weak self] in
+                        guard let self else { return }
+                        await self.reconcilePendingRequests()
+                        self.refreshGrants()
+                    }
+                }
             }
             .store(in: &cancellables)
 
@@ -152,6 +166,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func start() {
+        isStarted = true
         notificationManager.requestAuthorization()
         startUpdateChecks()
         startPendingMaintenance()
@@ -159,13 +174,28 @@ final class AppViewModel: ObservableObject {
     }
 
     func stop() {
+        isStarted = false
         sseTask?.cancel()
         sseTask = nil
         updateCheckTask?.cancel()
         updateCheckTask = nil
         pendingMaintenanceTask?.cancel()
         pendingMaintenanceTask = nil
+        pruneTask?.cancel()
+        pruneTask = nil
         sseClient.disconnect()
+    }
+
+    func setPanelVisible(_ visible: Bool) {
+        guard isPanelVisible != visible else { return }
+        isPanelVisible = visible
+        guard visible, isStarted else { return }
+
+        Task { [weak self] in
+            guard let self else { return }
+            await self.reconcilePendingRequests()
+            self.refreshGrants()
+        }
     }
 
     func reconnect() {
@@ -251,8 +281,15 @@ final class AppViewModel: ObservableObject {
         Task { [weak self] in
             guard let fetched = try? await client.grants() else { return }
             await MainActor.run {
-                self?.grants = fetched.filter { !$0.isExpired() }
+                self?.applyGrants(fetched)
             }
+        }
+    }
+
+    func applyGrants(_ fetched: [ApprovalGrant], now: Date = Date()) {
+        let active = fetched.filter { !$0.isExpired(at: now) }
+        if active != grants {
+            grants = active
         }
     }
 
@@ -482,6 +519,8 @@ final class AppViewModel: ObservableObject {
         if selection != selectedRequestId {
             selectedRequestId = selection
         }
+        scheduleNextPrune()
+        pruneSeenRequestsIfNeeded()
     }
 
     /// The selected id while it is still listed; otherwise the request now in its old row.
@@ -507,8 +546,70 @@ final class AppViewModel: ObservableObject {
             .map(\.element)
     }
 
+    /// Earliest expiration deadline among pending requests with a finite timeout, or `nil` when
+    /// no local expiration timer is needed.
+    nonisolated static func nextExpirationDate(for requests: [ApprovalRequest]) -> Date? {
+        requests
+            .filter { $0.timeoutMs > 0 }
+            .map(\.deadline)
+            .min()
+    }
+
+    /// Reconciliation cadence: relaxed when SSE is live and nothing is pending or shown;
+    /// faster safety-net cadence while requests are pending, panel is open, or SSE is down.
+    nonisolated static func reconcileInterval(
+        connectionState: ConnectionState,
+        hasPending: Bool,
+        isPanelVisible: Bool
+    ) -> TimeInterval {
+        if connectionState == .connected && !hasPending && !isPanelVisible {
+            return Constants.PendingMaintenance.idleReconcileInterval
+        }
+        return Constants.PendingMaintenance.activeReconcileInterval
+    }
+
     private func pruneExpiredRequests() {
         removePendingRequests { $0.isExpired() }
+    }
+
+    private func scheduleNextPrune() {
+        pruneTask?.cancel()
+        pruneTask = nil
+
+        guard isStarted, let nextDeadline = Self.nextExpirationDate(for: pendingRequests) else {
+            return
+        }
+
+        let delay = max(0.25, nextDeadline.timeIntervalSinceNow + 0.05)
+        pruneTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay), tolerance: .milliseconds(250))
+            guard let self, !Task.isCancelled else { return }
+            self.pruneExpiredRequests()
+            self.scheduleNextPrune()
+        }
+    }
+
+    private func pruneSeenRequestsIfNeeded() {
+        let maxEntries = 200
+        guard seenRequests.count > maxEntries else { return }
+
+        var keep = Set(pendingRequests.map(\.id))
+        for resolved in resolvedRequests {
+            keep.insert(resolved.id)
+        }
+        if keep.count >= maxEntries {
+            seenRequests = seenRequests.filter { keep.contains($0.key) }
+            return
+        }
+
+        let remainingBudget = maxEntries - keep.count
+        let recentExtra = seenRequests
+            .filter { !keep.contains($0.key) }
+            .sorted { $0.value.receivedAt > $1.value.receivedAt }
+            .prefix(remainingBudget)
+            .map(\.key)
+        keep.formUnion(recentExtra)
+        seenRequests = seenRequests.filter { keep.contains($0.key) }
     }
 
     private func reconcilePendingRequests() async {
@@ -535,26 +636,37 @@ final class AppViewModel: ObservableObject {
                     notificationManager.showNotification(for: request, soundEnabled: soundEnabled)
                 }
             }
+            pruneSeenRequestsIfNeeded()
         } catch {
         }
     }
 
     private func startPendingMaintenance() {
         pendingMaintenanceTask?.cancel()
+        scheduleNextPrune()
         pendingMaintenanceTask = Task { [weak self] in
             guard let self else { return }
-            var nextReconcile = Date()
+
+            // Initial sync on launch
+            await self.reconcilePendingRequests()
+            self.refreshGrants()
 
             while !Task.isCancelled {
-                self.pruneExpiredRequests()
+                let interval = Self.reconcileInterval(
+                    connectionState: self.connectionState,
+                    hasPending: !self.pendingRequests.isEmpty,
+                    isPanelVisible: self.isPanelVisible
+                )
+                try? await Task.sleep(
+                    for: .seconds(interval),
+                    tolerance: .seconds(Constants.PendingMaintenance.reconcileTolerance)
+                )
+                guard !Task.isCancelled else { break }
 
-                if Date() >= nextReconcile {
-                    await self.reconcilePendingRequests()
+                await self.reconcilePendingRequests()
+                if self.isPanelVisible || !self.grants.isEmpty {
                     self.refreshGrants()
-                    nextReconcile = Date().addingTimeInterval(Constants.PendingMaintenance.reconcileInterval)
                 }
-
-                try? await Task.sleep(for: .seconds(Constants.PendingMaintenance.pruneInterval))
             }
         }
     }
@@ -567,7 +679,10 @@ final class AppViewModel: ObservableObject {
             await self.checkForUpdates()
 
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Constants.Updates.checkInterval))
+                try? await Task.sleep(
+                    for: .seconds(Constants.Updates.checkInterval),
+                    tolerance: .seconds(300)
+                )
                 guard !Task.isCancelled else { break }
                 await self.checkForUpdates()
             }

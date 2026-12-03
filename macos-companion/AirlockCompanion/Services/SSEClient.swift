@@ -82,7 +82,10 @@ final class SSEClient: ObservableObject {
                     // waits for initial data before returning, which hangs on
                     // SSE streams with no pending events.
                     let delegate = SSESessionDelegate()
-                    let config = URLSessionConfiguration.default
+                    let config = URLSessionConfiguration.ephemeral
+                    config.urlCache = nil
+                    config.httpCookieStorage = nil
+                    config.httpShouldSetCookies = false
                     config.timeoutIntervalForRequest = .infinity
                     config.timeoutIntervalForResource = .infinity
                     let session = URLSession(
@@ -216,18 +219,29 @@ private final class SSESessionDelegate: NSObject, URLSessionDataDelegate, @unche
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        var parsedLines: [String] = []
         lock.lock()
         buffer.append(data)
 
-        while let newlineIndex = buffer.firstIndex(of: UInt8(ascii: "\n")) {
-            let lineData = buffer[buffer.startIndex..<newlineIndex]
-            buffer.removeSubrange(buffer.startIndex...newlineIndex)
-
+        var cursor = buffer.startIndex
+        while let newlineIndex = buffer[cursor...].firstIndex(of: UInt8(ascii: "\n")) {
+            let lineData = buffer[cursor..<newlineIndex]
             if let line = String(data: lineData, encoding: .utf8) {
-                lineContinuation.yield(line)
+                parsedLines.append(line)
             }
+            cursor = buffer.index(after: newlineIndex)
+        }
+
+        if cursor == buffer.endIndex {
+            buffer.removeAll(keepingCapacity: true)
+        } else if cursor > buffer.startIndex {
+            buffer.removeSubrange(buffer.startIndex..<cursor)
         }
         lock.unlock()
+
+        for line in parsedLines {
+            lineContinuation.yield(line)
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {

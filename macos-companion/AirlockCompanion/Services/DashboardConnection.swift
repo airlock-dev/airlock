@@ -16,6 +16,16 @@ struct DashboardConnectionStatusError: LocalizedError, Equatable {
 }
 
 struct DashboardConnection: Sendable {
+    /// Ephemeral URLSession with caching and cookie storage disabled so live management API calls
+    /// never trigger CFNetwork's on-disk SQLite URLCache or RunningBoard storage assertions.
+    static let ephemeralSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        return URLSession(configuration: config)
+    }()
+
     let baseURL: String
     let bearerToken: String
 
@@ -56,7 +66,7 @@ struct DashboardConnection: Sendable {
         return request
     }
 
-    func validateManagementAPI(session: URLSession = .shared) async throws {
+    func validateManagementAPI(session: URLSession = DashboardConnection.ephemeralSession) async throws {
         let status = try await statusCode(
             for: request(path: Constants.pendingPath, timeoutInterval: 5),
             session: session

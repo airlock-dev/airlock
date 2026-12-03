@@ -133,6 +133,8 @@ private final class CompanionPanel: NSPanel {
 final class StatusBarController: NSObject, NSWindowDelegate {
     private var statusItem: NSStatusItem
     private let panel: CompanionPanel
+    private let visualEffect: NSVisualEffectView
+    private let containerVC = NSViewController()
     private var hostingController: NSHostingController<PopoverContentView>?
     private weak var viewModel: AppViewModel?
     private var clickMonitor: Any?
@@ -155,13 +157,14 @@ final class StatusBarController: NSObject, NSWindowDelegate {
             contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: [.titled, .resizable, .fullSizeContentView],
             backing: .buffered,
-            defer: false
+            defer: true
         )
+        visualEffect = NSVisualEffectView(frame: NSRect(origin: .zero, size: initialSize))
         self.viewModel = viewModel
 
         super.init()
 
-        configurePanel(initialSize: initialSize, viewModel: viewModel)
+        configurePanel(initialSize: initialSize)
 
         viewModel.notificationManager.onReview = { [weak self, weak viewModel] id in
             self?.showPopover()
@@ -177,11 +180,6 @@ final class StatusBarController: NSObject, NSWindowDelegate {
             StatusItemPresentation.configureIcon(on: button)
             button.action = #selector(togglePopover)
             button.target = self
-        }
-
-        // Close window when clicking outside
-        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            self?.closePopover()
         }
 
         appResignObserver = NotificationCenter.default.addObserver(
@@ -209,7 +207,7 @@ final class StatusBarController: NSObject, NSWindowDelegate {
         registerGlobalHotkey()
     }
 
-    private func configurePanel(initialSize: NSSize, viewModel: AppViewModel) {
+    private func configurePanel(initialSize: NSSize) {
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isMovable = false
@@ -227,6 +225,25 @@ final class StatusBarController: NSObject, NSWindowDelegate {
             panel.standardWindowButton(buttonType)?.isHidden = true
         }
 
+        visualEffect.material = .popover
+        visualEffect.blendingMode = .behindWindow
+        visualEffect.state = .active
+        visualEffect.autoresizingMask = [.width, .height]
+
+        containerVC.view = visualEffect
+        panel.contentViewController = containerVC
+
+        panel.contentMinSize = CompanionWindowLayout.minSize
+        panel.contentMaxSize = CompanionWindowLayout.maxSize
+        performProgrammaticResize {
+            panel.setContentSize(initialSize)
+        }
+        panel.delegate = self
+    }
+
+    private func attachContentIfNeeded() {
+        guard hostingController == nil, let viewModel else { return }
+
         let contentView = PopoverContentView(
             viewModel: viewModel,
             onOpenSettingsRequest: { [weak self] in
@@ -237,18 +254,13 @@ final class StatusBarController: NSObject, NSWindowDelegate {
             }
         )
 
-        let visualEffect = NSVisualEffectView(frame: NSRect(origin: .zero, size: initialSize))
-        visualEffect.material = .popover
-        visualEffect.blendingMode = .behindWindow
-        visualEffect.state = .active
-        visualEffect.autoresizingMask = [.width, .height]
-
         let hosting = NSHostingController(rootView: contentView)
         hosting.sizingOptions = []
         hosting.safeAreaRegions = []
         hosting.view.translatesAutoresizingMaskIntoConstraints = false
         hostingController = hosting
 
+        containerVC.addChild(hosting)
         visualEffect.addSubview(hosting.view)
         NSLayoutConstraint.activate([
             hosting.view.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
@@ -256,18 +268,26 @@ final class StatusBarController: NSObject, NSWindowDelegate {
             hosting.view.topAnchor.constraint(equalTo: visualEffect.topAnchor),
             hosting.view.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor),
         ])
+    }
 
-        let containerVC = NSViewController()
-        containerVC.view = visualEffect
-        containerVC.addChild(hosting)
-        panel.contentViewController = containerVC
+    private func detachContent() {
+        guard let hosting = hostingController else { return }
+        hosting.view.removeFromSuperview()
+        hosting.removeFromParent()
+        hostingController = nil
+    }
 
-        panel.contentMinSize = CompanionWindowLayout.minSize
-        panel.contentMaxSize = CompanionWindowLayout.maxSize
-        performProgrammaticResize {
-            panel.setContentSize(initialSize)
+    private func installClickMonitor() {
+        guard clickMonitor == nil else { return }
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.closePopover()
         }
-        panel.delegate = self
+    }
+
+    private func removeClickMonitor() {
+        guard let monitor = clickMonitor else { return }
+        NSEvent.removeMonitor(monitor)
+        clickMonitor = nil
     }
 
     // MARK: - Carbon Global Hotkey
@@ -339,6 +359,7 @@ final class StatusBarController: NSObject, NSWindowDelegate {
         autoDetailWidth = nil
 
         let targetSize = NSSize(width: density.popoverWidth, height: density.popoverMaxHeight)
+        guard panel.isVisible else { return }
         let visibleFrame = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
         let newFrame = CompanionWindowLayout.resizedFrame(
             from: panel.frame,
@@ -540,6 +561,8 @@ final class StatusBarController: NSObject, NSWindowDelegate {
     private func showPopover() {
         guard let button = statusItem.button else { return }
         viewModel?.selectedIndex = 0
+        attachContentIfNeeded()
+        viewModel?.setPanelVisible(true)
 
         let targetSize = currentDesiredSize()
         let screen = button.window?.screen ?? NSScreen.main ?? NSScreen.screens.first
@@ -559,13 +582,23 @@ final class StatusBarController: NSObject, NSWindowDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        installClickMonitor()
         if let hostingView = hostingController?.view {
             panel.makeFirstResponder(hostingView)
         }
     }
 
-    private func closePopover() {
-        guard panel.isVisible else { return }
-        panel.orderOut(nil)
+    func closePopover() {
+        removeClickMonitor()
+        if panel.isVisible {
+            panel.orderOut(nil)
+        }
+        viewModel?.setPanelVisible(false)
+        // Defer teardown by one run-loop turn so any SwiftUI key/button handler currently
+        // executing inside the hosting view (e.g. Esc or the Settings gear) completes safely.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.panel.isVisible else { return }
+            self.detachContent()
+        }
     }
 }

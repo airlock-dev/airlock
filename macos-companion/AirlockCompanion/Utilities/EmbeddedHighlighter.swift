@@ -28,16 +28,36 @@ final class EmbeddedHighlighter {
 
     // MARK: - Singleton
 
-    /// Shared instance, initialized on a background thread.
-    /// Returns `nil` until initialization completes (callers should fall back to regex).
+    /// Shared instance, initialized lazily on a background thread when rich highlighting is needed.
+    /// Returns `nil` until initialization completes (callers fall back to fast regex highlighting).
     static var shared: EmbeddedHighlighter? { _shared }
     private static var _shared: EmbeddedHighlighter?
+    private static var didStartWarmUp = false
+    private static var readyCallbacks: [@MainActor () -> Void] = []
 
-    /// Kick off background initialization. Call once at app startup.
-    static func warmUp() {
+    /// Kick off background initialization at most once. Call lazily when opening detail views so
+    /// the idle menu bar process never pays for a JavaScriptCore VM until needed.
+    @MainActor
+    static func warmUp(onReady: (@MainActor () -> Void)? = nil) {
+        if _shared != nil {
+            onReady?()
+            return
+        }
+        if let onReady {
+            readyCallbacks.append(onReady)
+        }
+        guard !didStartWarmUp else { return }
+        didStartWarmUp = true
         DispatchQueue.global(qos: .userInitiated).async {
             let instance = EmbeddedHighlighter()
-            DispatchQueue.main.async { _shared = instance }
+            DispatchQueue.main.async {
+                _shared = instance
+                let callbacks = readyCallbacks
+                readyCallbacks.removeAll()
+                for callback in callbacks {
+                    callback()
+                }
+            }
         }
     }
 

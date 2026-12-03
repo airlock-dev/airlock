@@ -71,7 +71,11 @@ enum Constants {
     }
 
     enum PendingMaintenance {
-        static let pruneInterval: TimeInterval = 1.0
-        static let reconcileInterval: TimeInterval = 5.0
+        /// Safety-net reconciliation cadence while SSE is healthy, panel is closed, and nothing is pending.
+        static let idleReconcileInterval: TimeInterval = 60.0
+        /// Faster fallback cadence while requests are pending, panel is open, or SSE is disconnected.
+        static let activeReconcileInterval: TimeInterval = 15.0
+        /// Sleep tolerance so macOS can coalesce timer wakeups and allow App Nap.
+        static let reconcileTolerance: TimeInterval = 5.0
     }
 }
