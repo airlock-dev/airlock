@@ -110,6 +110,7 @@ export function loadConfigDetailed(
 
   diagnostics.push(...validateConfig(result.data));
   diagnostics.push(...validateRawArgDimensionUsage(result.data));
+  diagnostics.push(...validateRawExactToolKeys(result.data));
   diagnostics.push(...validateYamlScalarFootguns(result.data));
 
   if (!diagnostics.some((diagnostic) => diagnostic.level === 'error')) {
@@ -124,7 +125,7 @@ export function loadConfigDetailed(
   }
 
   if (!diagnostics.some((diagnostic) => diagnostic.level === 'error')) {
-    diagnostics.push(...validateConfig(result.data, { postProfileResolution: true }));
+    diagnostics.push(...validateConfig(result.data));
     diagnostics.push(...validateEffectiveArgRestrictions(rawConfig, result.data));
   }
 
@@ -178,11 +179,7 @@ export function loadConfig(path: string, options: LoadConfigOptions = {}): Confi
   return result.config;
 }
 
-export function validateConfig(
-  config: Config,
-  options?: { postProfileResolution?: boolean }
-): ConfigDiagnostic[] {
-  const warnWildcardArgPolicyKeys = !options?.postProfileResolution;
+export function validateConfig(config: Config): ConfigDiagnostic[] {
   const diagnostics: ConfigDiagnostic[] = [];
   const providerNames = new Set(Object.keys(config.providers));
   const knownToolNamespaces = new Set([
@@ -532,9 +529,7 @@ export function validateConfig(
       ...validateArgScopeRefs(config, agent.arg_scope, `agents.${agentId}.arg_scope`, agentId)
     );
     diagnostics.push(
-      ...validateArgPolicyRefs(config, agent.arg_policy, `agents.${agentId}.arg_policy`, agentId, {
-        warnWildcardKeys: warnWildcardArgPolicyKeys,
-      })
+      ...validateArgPolicyRefs(config, agent.arg_policy, `agents.${agentId}.arg_policy`, agentId)
     );
     diagnostics.push(
       ...validateArgPolicyRefs(
@@ -749,13 +744,7 @@ export function validateConfig(
       ...validateArgScopeRefs(config, profile.arg_scope, `profiles.${profileId}.arg_scope`)
     );
     diagnostics.push(
-      ...validateArgPolicyRefs(
-        config,
-        profile.arg_policy,
-        `profiles.${profileId}.arg_policy`,
-        undefined,
-        { warnWildcardKeys: warnWildcardArgPolicyKeys }
-      )
+      ...validateArgPolicyRefs(config, profile.arg_policy, `profiles.${profileId}.arg_policy`)
     );
     diagnostics.push(
       ...validateArgPolicyRefs(
@@ -869,22 +858,12 @@ function validateArgPolicyRefs(
   config: Config,
   argPolicy: Config['agents'][string]['arg_policy'],
   location: string,
-  agent?: string,
-  options?: { warnWildcardKeys?: boolean }
+  agent?: string
 ): ConfigDiagnostic[] {
   const diagnostics: ConfigDiagnostic[] = [];
   if (!argPolicy) return diagnostics;
 
   for (const [toolName, toolPolicy] of Object.entries(argPolicy)) {
-    if (options?.warnWildcardKeys && toolName.includes('*')) {
-      diagnostics.push({
-        level: 'warn',
-        ...(agent ? { agent } : {}),
-        message: `${location} key "${toolName}" contains a wildcard, which will never match.`,
-        suggestion:
-          'Use exact tool names (e.g. "github/create_pull_request"), or use arg_dimensions + arg_scope to bind a constraint across multiple tools.',
-      });
-    }
     for (const [argName, constraints] of Object.entries(toolPolicy)) {
       for (const constraint of constraints) {
         const valueSetName = constraint.in ?? constraint.glob_in ?? constraint.each_in;
@@ -917,16 +896,6 @@ function validateRawArgDimensionUsage(config: Config): ConfigDiagnostic[] {
           'Add at least one tool-to-argument binding, or remove the dimension so arg_scope cannot resolve to a no-op.',
       });
     }
-    for (const toolName of Object.keys(dimension.bindings)) {
-      if (toolName.includes('*')) {
-        diagnostics.push({
-          level: 'warn',
-          message: `arg_dimensions.${dimensionName}.bindings key "${toolName}" contains a wildcard, which will never match.`,
-          suggestion:
-            'List each exact tool name (e.g. "github/create_pull_request") as its own binding entry.',
-        });
-      }
-    }
   }
 
   for (const agentName of Object.keys(config.agents)) {
@@ -944,6 +913,69 @@ function validateRawArgDimensionUsage(config: Config): ConfigDiagnostic[] {
           'Attach it through an agent arg_scope or through a profile that at least one agent extends.',
       });
     }
+  }
+
+  return diagnostics;
+}
+
+function validateRawExactToolKeys(config: Config): ConfigDiagnostic[] {
+  const diagnostics: ConfigDiagnostic[] = [];
+  const warnWildcardKeys = (
+    keys: string[],
+    location: string,
+    suggestion: string,
+    agent?: string
+  ): void => {
+    for (const key of keys) {
+      if (!key.includes('*')) continue;
+      diagnostics.push({
+        level: 'warn',
+        ...(agent ? { agent } : {}),
+        message: `${location} key "${key}" contains a wildcard, which will never match.`,
+        suggestion,
+      });
+    }
+  };
+
+  const argPolicySuggestion =
+    'Use exact tool names (e.g. "github/create_pull_request"), or use arg_dimensions + arg_scope to bind a constraint across multiple tools.';
+  const exactToolSuggestion =
+    'List each exact tool name (e.g. "github/create_pull_request") as its own entry.';
+
+  for (const [agentId, agent] of Object.entries(config.agents)) {
+    warnWildcardKeys(
+      Object.keys(agent.arg_policy ?? {}),
+      `agents.${agentId}.arg_policy`,
+      argPolicySuggestion,
+      agentId
+    );
+    warnWildcardKeys(
+      Object.keys(agent.tool_overrides),
+      `agents.${agentId}.tool_overrides`,
+      exactToolSuggestion,
+      agentId
+    );
+  }
+
+  for (const [profileId, profile] of Object.entries(config.profiles)) {
+    warnWildcardKeys(
+      Object.keys(profile.arg_policy ?? {}),
+      `profiles.${profileId}.arg_policy`,
+      argPolicySuggestion
+    );
+    warnWildcardKeys(
+      Object.keys(profile.tool_overrides),
+      `profiles.${profileId}.tool_overrides`,
+      exactToolSuggestion
+    );
+  }
+
+  for (const [dimensionName, dimension] of Object.entries(config.arg_dimensions)) {
+    warnWildcardKeys(
+      Object.keys(dimension.bindings),
+      `arg_dimensions.${dimensionName}.bindings`,
+      exactToolSuggestion
+    );
   }
 
   return diagnostics;

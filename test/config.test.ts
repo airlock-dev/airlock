@@ -1428,7 +1428,7 @@ agents:
     );
   });
 
-  it('warns on wildcard keys in agent arg_policy, profile arg_policy, and arg_dimensions.bindings', () => {
+  it('warns on wildcard keys in arg_policy, tool_overrides, and arg_dimensions.bindings', () => {
     const yaml = `
 providers:
   github: builtin
@@ -1445,6 +1445,11 @@ profiles:
       "github/*":
         repo:
           glob_allow: ["acme/*"]
+    tool_overrides:
+      "github/list_*":
+        args:
+          repo:
+            glob_allow: ["acme/*"]
 agents:
   dev:
     extends:
@@ -1460,6 +1465,15 @@ agents:
       "github/create_pull_request":
         repo:
           glob_allow: ["acme/*"]
+    tool_overrides:
+      "github/get_*":
+        args:
+          repo:
+            glob_allow: ["acme/*"]
+      "github/create_pull_request":
+        args:
+          repo:
+            glob_allow: ["acme/*"]
 `;
     const path = join(dir, 'gateway.yaml');
     writeFileSync(path, yaml);
@@ -1478,7 +1492,16 @@ agents:
         }),
         expect.objectContaining({
           level: 'warn',
+          agent: 'dev',
+          message: expect.stringContaining('agents.dev.tool_overrides key "github/get_*"'),
+        }),
+        expect.objectContaining({
+          level: 'warn',
           message: expect.stringContaining('profiles.developer.arg_policy key "github/*"'),
+        }),
+        expect.objectContaining({
+          level: 'warn',
+          message: expect.stringContaining('profiles.developer.tool_overrides key "github/list_*"'),
         }),
         expect.objectContaining({
           level: 'warn',
@@ -1486,7 +1509,7 @@ agents:
         }),
       ])
     );
-    expect(wildcardWarns).toHaveLength(3);
+    expect(wildcardWarns).toHaveLength(5);
   });
 
   it('errors when a declared arg_scope resolves to no effective constraints', () => {
