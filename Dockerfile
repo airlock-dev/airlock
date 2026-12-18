@@ -44,7 +44,8 @@ COPY --chown=airlock:airlock extensions ./extensions
 COPY docker/entrypoint.sh /usr/local/bin/airlock-entrypoint
 COPY docker/healthcheck.mjs /usr/local/bin/airlock-healthcheck.mjs
 
-RUN chmod 0755 /usr/local/bin/airlock-entrypoint /usr/local/bin/airlock-healthcheck.mjs
+RUN sed -i 's/\r$//' /usr/local/bin/airlock-entrypoint \
+  && chmod 0755 /usr/local/bin/airlock-entrypoint /usr/local/bin/airlock-healthcheck.mjs
 
 USER airlock
 

@@ -20,6 +20,7 @@ import {
   findUploadRefs,
   formatByteSize,
   matchesMimeAllowlist,
+  parseUploadRef,
   replaceUploadRefs,
   type ParsedUploadRef,
 } from './refs.js';
@@ -325,6 +326,38 @@ export function describeUploadForHitl(record: {
 }
 
 export function validateCallUploads(input: ValidateCallUploadsInput): ValidateCallUploadsResult {
+  const toolRules = resolveToolUploadRules(
+    input.agentConfig,
+    input.toolName,
+    input.resolvedToolName
+  );
+  function checkRequiredUploads(
+    value: unknown,
+    segments: Array<string | number>
+  ): string | undefined {
+    const rule = matchToolUploadRule(toolRules, segments);
+    if (rule?.mode === 'path' && 'require_staged' in rule && rule.require_staged) {
+      const values = Array.isArray(value) ? value : [value];
+      if (!values.every((item) => typeof item === 'string' && parseUploadRef(item))) {
+        return `Argument ${encodeJsonPointer(segments)} requires a staged upload reference.`;
+      }
+      return undefined;
+    }
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) {
+        const error = checkRequiredUploads(value[i], [...segments, i]);
+        if (error) return error;
+      }
+    } else if (value && typeof value === 'object') {
+      for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+        const error = checkRequiredUploads(nested, [...segments, key]);
+        if (error) return error;
+      }
+    }
+    return undefined;
+  }
+  const requiredError = checkRequiredUploads(input.args, []);
+  if (requiredError) return { ok: false, error: requiredError };
   const found = findUploadRefs(input.args);
   if (found.length === 0) return { ok: true, hasUploads: false };
 
@@ -354,7 +387,6 @@ export function validateCallUploads(input: ValidateCallUploadsInput): ValidateCa
   const globalConfig = uploadStore.getConfig();
   const commandPolicy = resolveToolCommandPolicy(agentConfig, toolName, resolvedToolName);
   const argPolicy = resolveArgPolicy(agentConfig, toolName);
-  const toolRules = resolveToolUploadRules(agentConfig, toolName, resolvedToolName);
   const allowedModes = effectiveAllowedModes(globalConfig, agentConfig);
   const maxFileBytes = effectiveMaxFileBytes(globalConfig, agentConfig.uploads);
   const maxInlineBytes = effectiveMaxInlineBytes(globalConfig, agentConfig);

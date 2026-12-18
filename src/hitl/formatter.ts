@@ -1,18 +1,17 @@
 import type { HitlNotification } from './providers/types.js';
 
-function formatArgValue(v: unknown): string {
-  return typeof v === 'string'
-    ? v.length > 200
-      ? `"${v.slice(0, 200)}..." (truncated)`
-      : `"${v}"`
-    : JSON.stringify(v);
+function formatArgValue(v: unknown, fullArgs: boolean): string {
+  if (typeof v === 'string' && !fullArgs) {
+    return v.length > 200 ? `"${v.slice(0, 200)}..." (truncated)` : `"${v}"`;
+  }
+  return JSON.stringify(v);
 }
 
-function formatPlan(req: HitlNotification): string {
+function formatPlan(req: HitlNotification, fullArgs: boolean): string {
   const calls = req.plan ?? [];
   const lines = calls.map((call, index) => {
     const args = Object.entries(call.args)
-      .map(([k, v]) => `${k}=${formatArgValue(v)}`)
+      .map(([k, v]) => `${k}=${formatArgValue(v, fullArgs)}`)
       .join(', ');
     return `  ${index + 1}. ${call.tool}${args ? ` (${args})` : ''}`;
   });
@@ -28,7 +27,10 @@ function grantHint(req: HitlNotification): string | undefined {
   return `Also allow similar calls: approve ${req.code} 15m [${words.join('|')}]`;
 }
 
-export function formatNotification(req: HitlNotification): string {
+export function formatNotification(
+  req: HitlNotification,
+  options: { fullArgs?: boolean } = {}
+): string {
   const timeoutMin = Math.round(req.timeoutMs / 60000);
   if (req.kind === 'result') {
     return `Share the result of ${req.tool} with ${req.agentId}? Open the dashboard or companion to review and share it. To withhold, reply with deny ${req.code}`;
@@ -39,7 +41,7 @@ export function formatNotification(req: HitlNotification): string {
       ``,
       `Agent: ${req.agentId}`,
       req.context?.reason ? `Request reason: ${req.context.reason}` : undefined,
-      formatPlan(req),
+      formatPlan(req, options.fullArgs === true),
       ``,
       `approve ${req.code} / deny ${req.code}`,
       timeoutMin > 0 ? `Expires: ${timeoutMin}m` : undefined,
@@ -48,7 +50,7 @@ export function formatNotification(req: HitlNotification): string {
       .join('\n');
   }
   const argLines = Object.entries(req.args)
-    .map(([k, v]) => `  ${k}: ${formatArgValue(v)}`)
+    .map(([k, v]) => `  ${k}: ${formatArgValue(v, options.fullArgs === true)}`)
     .join('\n');
 
   const sandboxLines = req.sandbox
@@ -88,8 +90,11 @@ export function formatNotification(req: HitlNotification): string {
     .join('\n');
 }
 
-export function formatBatch(requests: HitlNotification[]): string {
-  if (requests.length === 1) return formatNotification(requests[0]);
+export function formatBatch(
+  requests: HitlNotification[],
+  options: { fullArgs?: boolean } = {}
+): string {
+  if (requests.length === 1) return formatNotification(requests[0], options);
 
   const batchCode = requests[0]?.batchCode;
   const flagged = requests.filter((r) => r.escalated || (r.kind ?? 'call') !== 'call').length;
@@ -101,6 +106,6 @@ export function formatBatch(requests: HitlNotification[]): string {
   ]
     .filter(Boolean)
     .join('\n');
-  const items = requests.map((r) => formatNotification(r)).join('\n\n---\n\n');
+  const items = requests.map((r) => formatNotification(r, options)).join('\n\n---\n\n');
   return `${header}\n\n${items}`;
 }

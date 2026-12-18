@@ -333,18 +333,18 @@ export class HitlEngine implements ApprovalApi {
     this.denyRequest(req, reason);
   }
 
-  denyByCode(code: string, reason?: string): void {
+  denyByCode(code: string, reason?: string): boolean {
     const batchId = this.batchByCode.get(code);
     if (batchId) {
-      this.denyBatch(batchId, reason);
-      return;
+      return (this.denyBatch(batchId, reason)?.length ?? 0) > 0;
     }
     const req = this.resolveRequestByCode(code);
     if (!req) {
       log.warn({ code }, 'No pending HITL request found for approval code');
-      return;
+      return false;
     }
     this.denyRequest(req, reason);
+    return true;
   }
 
   /**

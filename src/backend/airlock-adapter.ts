@@ -383,8 +383,9 @@ export class AirlockBackendAdapter implements BackendAdapter {
 
       // Validate upload refs for EVERY call in the plan (including `allow` calls) so an invalid,
       // pending, or disallowed upload ref can never sneak alongside a valid plan request.
-      if (findUploadRefs(args).length > 0) {
-        const agentConfig = this.deps.getAgentConfig?.(toolCall.agentId);
+      const planAgentConfig = this.deps.getAgentConfig?.(toolCall.agentId);
+      if (planAgentConfig || findUploadRefs(args).length > 0) {
+        const agentConfig = planAgentConfig;
         if (!agentConfig) {
           return {
             success: false,
