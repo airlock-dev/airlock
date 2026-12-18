@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { spawn } from 'child_process';
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
@@ -31,7 +31,11 @@ import {
   replaceUploadRefs,
   sanitizeFilename,
 } from '../src/uploads/refs.js';
-import { assertUploadPlanActive, matchToolUploadRule } from '../src/uploads/resolve.js';
+import {
+  assertUploadPlanActive,
+  matchToolUploadRule,
+  validateCallUploads,
+} from '../src/uploads/resolve.js';
 import { UploadHttpError, UploadStore } from '../src/uploads/store.js';
 import { uploadsApiPlugin } from '../src/uploads/api.js';
 import { formatNotification } from '../src/hitl/formatter.js';
@@ -1197,6 +1201,174 @@ describe('Middleware + Adapters end-to-end (MCP, OpenAPI, HTTP, CLI, HITL, Audit
     expect(successRow!.args).not.toContain(Buffer.from('PNG-BYTES').toString('base64'));
     expect(successRow!.args).toContain(shot.ref);
     expect(successRow!.args).toContain(shot.sha256);
+  });
+
+  it('passes two staged mail attachments as local paths only after approval', async () => {
+    const calls: Array<{ tool: string; contents: string[] }> = [];
+    const mockPool = {
+      isReady: () => true,
+      getInstructions: () => undefined,
+      listTools: async () =>
+        ['mail_send_email', 'mail_update_draft'].map((name) => ({
+          name,
+          inputSchema: {
+            type: 'object' as const,
+            properties: { attachments: { type: 'array', items: { type: 'string' } } },
+            required: ['attachments'],
+          },
+        })),
+      callTool: async (_id: string, tool: string, args: Record<string, unknown>) => {
+        calls.push({
+          tool,
+          contents: (args.attachments as string[]).map((p) => readFileSync(p, 'utf8')),
+        });
+        return { content: [{ type: 'text', text: 'synthetic provider ok' }] };
+      },
+    } as unknown as ClientPool;
+    const agent = makeAgentConfig({
+      ask: ['mail/mail_send_email', 'mail/mail_update_draft'],
+      tool_overrides: {
+        'mail/mail_send_email': {
+          uploads: { attachments: { mode: 'path', require_staged: true } },
+        },
+        'mail/mail_update_draft': {
+          uploads: { attachments: { mode: 'path', require_staged: true } },
+        },
+      },
+    });
+    const agents = { a1: agent };
+    const allowlist = new AllowlistEngine(agents);
+    let registry!: ToolRegistry;
+    const adapter = new AirlockBackendAdapter({
+      hitlEngine,
+      hitlBatcher,
+      uploadStore: store,
+      getAgentTools: (id) => registry.getFilteredWithDecisions(id),
+      getAgentConfig: (id) => agents[id as keyof typeof agents],
+      getToolBackendKind: (tool, id) => registry.getToolBackendKind(tool, id),
+    });
+    registry = new ToolRegistry(
+      [new McpBackendAdapter('mail', mockPool, undefined, store), adapter],
+      allowlist,
+      agents
+    );
+    await registry.refresh();
+    store.updateConfig(makeUploadsConfig(join(workDir, 'staging'), { allowed_modes: [] }));
+    const first = await stageFile('a1', 'first.txt', 'first test file');
+    const second = await stageFile('a1', 'second.txt', 'second test file');
+    const chain = buildMiddlewareChain(agent);
+    for (const attachments of [
+      ['/run/airlock-secrets/MAIL_TOKEN'],
+      [first.ref, '/run/airlock-secrets/MAIL_TOKEN'],
+    ]) {
+      const plan = await adapter.call({
+        tool: 'airlock/request_approval',
+        agentId: 'a1',
+        args: {
+          reason: 'Synthetic test',
+          calls: [{ tool: 'mail/mail_send_email', arguments: { attachments } }],
+        },
+      });
+      expect(plan.success).toBe(false);
+      expect(plan.error).toContain('requires a staged upload reference');
+      expect(hitlEngine.getPending()).toHaveLength(0);
+    }
+    expect(
+      validateCallUploads({
+        agentId: 'a1',
+        agentConfig: agent,
+        toolName: 'mail/alias',
+        resolvedToolName: 'mail/mail_send_email',
+        args: { attachments: ['/run/airlock-secrets/MAIL_TOKEN'] },
+        uploadStore: store,
+      })
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('requires a staged upload reference'),
+    });
+    for (const attachments of [null, {}, [[]]]) {
+      expect(
+        validateCallUploads({
+          agentId: 'a1',
+          agentConfig: agent,
+          toolName: 'mail/mail_send_email',
+          resolvedToolName: 'mail/mail_send_email',
+          args: { attachments },
+          uploadStore: store,
+        })
+      ).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('requires a staged upload reference'),
+      });
+    }
+    for (const attachments of [
+      ['/run/airlock-secrets/MAIL_TOKEN'],
+      [first.ref, '/run/airlock-secrets/MAIL_TOKEN'],
+    ]) {
+      const blocked = await chain(
+        {
+          callId: 'test-blocked',
+          agentId: 'a1',
+          agentConfig: agent,
+          toolName: 'mail/mail_send_email',
+          args: { attachments, _airlock: { reason: 'Synthetic test' } },
+          meta: {},
+          deps: {
+            registry,
+            allowlist,
+            hitlEngine,
+            hitlBatcher,
+            auditLogger,
+            securityConfig: DEFAULT_SECURITY,
+            uploadStore: store,
+          },
+          startedAt: Date.now(),
+        },
+        () => Promise.reject(new Error('missing execute'))
+      );
+      expect((blocked.result as { isError?: boolean }).isError).toBe(true);
+      expect(blocked.text).toContain('requires a staged upload reference');
+      expect(hitlEngine.getPending()).toHaveLength(0);
+      expect(calls).toHaveLength(0);
+    }
+    for (const tool of ['mail/mail_send_email', 'mail/mail_update_draft']) {
+      const call = chain(
+        {
+          callId: `test-${tool}`,
+          agentId: 'a1',
+          agentConfig: agent,
+          toolName: tool,
+          args: { attachments: [first.ref, second.ref], _airlock: { reason: 'Synthetic test' } },
+          meta: {},
+          deps: {
+            registry,
+            allowlist,
+            hitlEngine,
+            hitlBatcher,
+            auditLogger,
+            securityConfig: DEFAULT_SECURITY,
+            uploadStore: store,
+          },
+          startedAt: Date.now(),
+        },
+        () => Promise.reject(new Error('missing execute'))
+      );
+      const deadline = Date.now() + 2000;
+      while (hitlEngine.getPending().length === 0 && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      const pending = hitlEngine.getPending();
+      expect(pending).toHaveLength(1);
+      expect(calls).toHaveLength(tool === 'mail/mail_send_email' ? 0 : 1);
+      expect(JSON.stringify(pending[0].args)).toContain('first.txt');
+      expect(JSON.stringify(pending[0].args)).toContain('second.txt');
+      hitlEngine.approve(pending[0].id);
+      await call;
+    }
+    expect(calls).toEqual([
+      { tool: 'mail_send_email', contents: ['first test file', 'second test file'] },
+      { tool: 'mail_update_draft', contents: ['first test file', 'second test file'] },
+    ]);
   });
 
   it('supports unconfigured MCP suffix modes (:base64, :data_uri, :text, :url), rejects disallowed :path and oversize inline', async () => {

@@ -27,6 +27,22 @@ interface TelegramCallbackQuery {
 
 const APPROVAL_CODE = /^[A-Z0-9]{6,8}$/;
 const PROVIDER_GRANT_DURATION_MS = 2 * 60 * 1000;
+const TELEGRAM_CHUNK_SIZE = 3500;
+const MAX_TELEGRAM_CHUNKS = 20;
+
+function splitMessage(text: string): string[] {
+  const chunks: string[] = [];
+  let chunk = '';
+  for (const char of text) {
+    if (chunk.length + char.length > TELEGRAM_CHUNK_SIZE) {
+      chunks.push(chunk);
+      chunk = '';
+    }
+    chunk += char;
+  }
+  if (chunk) chunks.push(chunk);
+  return chunks;
+}
 
 function parseCallbackAction(data: string | undefined): TelegramCallbackAction | null {
   if (!data) return null;
@@ -39,6 +55,9 @@ export class TelegramHitlProvider implements HitlProvider {
   private polling = false;
   private lastUpdateId = 0;
   private pollTimer?: NodeJS.Timeout;
+  private notificationQueue: Promise<void> = Promise.resolve();
+  private incompleteNotifications = new Map<string, number>();
+  private incompleteBatches = new Map<string, Set<string>>();
 
   constructor(
     private config: TelegramConfig,
@@ -57,22 +76,68 @@ export class TelegramHitlProvider implements HitlProvider {
   }
 
   async notify(requests: HitlNotification[]): Promise<void> {
-    const text = formatBatch(requests);
-    const replyMarkup = this.keyboardFor(requests);
-    const res = await fetch(`${this.apiBase}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      // No parse_mode: the text is plain, and tool names like gmail/read_email contain Markdown
-      // metacharacters that make Telegram reject the message outright.
-      body: JSON.stringify({
-        chat_id: this.config.chat_id,
-        text,
-        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-      }),
-    });
-    if (!res.ok) {
-      log.error({ status: res.status }, 'Failed to send Telegram notification');
+    const expiresAt = requests.some((request) => request.timeoutMs <= 0)
+      ? Number.POSITIVE_INFINITY
+      : Date.now() + Math.max(...requests.map((request) => request.timeoutMs), 300000);
+    const codes = new Set(
+      requests.flatMap((request) =>
+        [request.code, request.batchCode].filter((code): code is string => Boolean(code))
+      )
+    );
+    for (const [code, expiry] of this.incompleteNotifications) {
+      if (expiry <= Date.now()) this.incompleteNotifications.delete(code);
     }
+    for (const batch of this.incompleteBatches.keys()) {
+      if (!this.incompleteNotifications.has(batch)) this.incompleteBatches.delete(batch);
+    }
+    for (const code of codes) this.incompleteNotifications.set(code, expiresAt);
+    const batchCode = requests[0]?.batchCode;
+    if (batchCode && requests.every((request) => request.batchCode === batchCode)) {
+      this.incompleteBatches.set(batchCode, new Set(requests.map((request) => request.code)));
+    }
+    const task = this.notificationQueue.then(() => this.sendNotification(requests, codes));
+    this.notificationQueue = task.catch(() => {});
+    return task;
+  }
+
+  private async sendNotification(requests: HitlNotification[], codes: Set<string>): Promise<void> {
+    const text = formatBatch(requests, { fullArgs: true });
+    const replyMarkup = this.keyboardFor(requests);
+    const chunks = splitMessage(text);
+    const identifier = requests[0]?.batchCode ?? requests[0]?.code ?? 'request';
+    if (chunks.length > MAX_TELEGRAM_CHUNKS) {
+      await fetch(`${this.apiBase}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({
+          chat_id: this.config.chat_id,
+          text: `Approval ${identifier} could not be displayed in full. Approval is blocked; use a smaller request.`,
+        }),
+      });
+      return;
+    }
+    for (const [index, chunk] of chunks.entries()) {
+      const last = index === chunks.length - 1;
+      const res = await fetch(`${this.apiBase}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(10000),
+        // Plain text; attach approval buttons only after every earlier part was delivered.
+        body: JSON.stringify({
+          chat_id: this.config.chat_id,
+          text:
+            chunks.length === 1 ? chunk : `[${identifier} ${index + 1}/${chunks.length}]\n${chunk}`,
+          ...(last && replyMarkup ? { reply_markup: replyMarkup } : {}),
+        }),
+      });
+      if (!res.ok) {
+        log.error({ status: res.status, part: index + 1 }, 'Failed to send Telegram notification');
+        return;
+      }
+    }
+    for (const code of codes) this.incompleteNotifications.delete(code);
+    if (requests[0]?.batchCode) this.incompleteBatches.delete(requests[0].batchCode);
   }
 
   private schedulePoll(): void {
@@ -243,15 +308,47 @@ export class TelegramHitlProvider implements HitlProvider {
   }
 
   private applyCommand(parsed: ParsedApproval, onRestricted?: (err: unknown) => void): boolean {
+    const blockedUntil = this.incompleteNotifications.get(parsed.code);
+    if (parsed.type === 'approve' && blockedUntil && blockedUntil > Date.now()) {
+      log.warn({ code: parsed.code }, 'Approval ignored until Telegram notification is complete');
+      return false;
+    }
+    if (blockedUntil && blockedUntil <= Date.now())
+      this.incompleteNotifications.delete(parsed.code);
+    if (
+      parsed.type === 'approve' &&
+      parsed.grant &&
+      Array.from(this.incompleteNotifications.values()).some((expiry) => expiry > Date.now())
+    ) {
+      onRestricted?.(new Error('A Telegram notification is incomplete'));
+      parsed = { type: 'approve', code: parsed.code };
+    }
     log.info(
       { code: parsed.code, grant: parsed.grant },
       parsed.type === 'approve' ? 'Approve via Telegram' : 'Deny via Telegram'
     );
     try {
-      return applyApprovalCommand(this.approvalApi, parsed, (err) => {
+      const applied = applyApprovalCommand(this.approvalApi, parsed, (err) => {
         onRestricted?.(err);
         log.warn({ err, code: parsed.code }, 'Approval command restricted');
       });
+      if (applied && parsed.type === 'deny') {
+        const members = this.incompleteBatches.get(parsed.code);
+        if (members) {
+          for (const code of members) this.incompleteNotifications.delete(code);
+          this.incompleteBatches.delete(parsed.code);
+        } else {
+          for (const [batch, codes] of this.incompleteBatches) {
+            codes.delete(parsed.code);
+            if (codes.size === 0) {
+              this.incompleteNotifications.delete(batch);
+              this.incompleteBatches.delete(batch);
+            }
+          }
+        }
+        this.incompleteNotifications.delete(parsed.code);
+      }
+      return applied;
     } catch (err) {
       log.warn({ err, code: parsed.code }, 'Telegram approval command failed');
       if (!onRestricted) return false;
