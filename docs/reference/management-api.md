@@ -292,7 +292,8 @@ curl -X POST http://localhost:4113/hitl/approve/550e8400-e29b-41d4-a716-44665544
   -d '{"grant": {"scope": "tier", "tier": "read", "duration_ms": 3600000}}'
 ```
 
-`scope` is `tool`, `tier` (with `tier: read|write`), `provider` or `profile` (with `profile`).
+`scope` is `call` (this tool with exactly these arguments), `tool`, `tier` (with `tier: read|write`), `provider`
+or `profile` (with `profile`).
 Optional: `duration_ms`, `max_uses`, `session_only`. Requests flagged by a security check can't
 be widened into a grant; trying returns `400`.
 
