@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto';
+import { createHmac, randomUUID } from 'crypto';
 import { createConnection, isIP } from 'net';
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
@@ -589,7 +589,8 @@ export class Gateway {
    * The opaque downstream id for an agent-supplied session key. Keys come from agents, so each
    * agent's map is an LRU: re-inserting on every hit keeps live sessions at the young end, and the
    * oldest key is dropped once the cap is reached. The maps are per agent, so another agent's churn
-   * never evicts these sessions. A session evicted and seen again gets a fresh id.
+   * never evicts these sessions. A session evicted and seen again gets a fresh id, unless
+   * `server.session_id_key` is set: then the id is derived from it and stays the same.
    */
   private downstreamSessionIdFor(agentId: string, key: string): string {
     let ids = this.downstreamSessionIds.get(agentId);
@@ -601,7 +602,8 @@ export class Gateway {
     if (id) {
       ids.delete(key);
     } else {
-      id = randomUUID();
+      // Derived when a key is configured, so grants bound to a session survive a restart.
+      id = this.stableSessionId(agentId, key) ?? randomUUID();
       if (ids.size >= MAX_DOWNSTREAM_SESSION_IDS) {
         const oldest = ids.keys().next().value;
         if (oldest !== undefined) ids.delete(oldest);
@@ -609,6 +611,20 @@ export class Gateway {
     }
     ids.set(key, id);
     return id;
+  }
+
+  /**
+   * HMAC with `server.session_id_key`, because the id goes to upstream providers: they can neither
+   * read the agent's session name from it nor guess the id of another session. Changing the key
+   * changes every id.
+   */
+  private stableSessionId(agentId: string, key: string): string | undefined {
+    const secret = this.config.server.session_id_key;
+    if (!secret) return undefined;
+    const hex = createHmac('sha256', secret)
+      .update(JSON.stringify(['downstream-session', agentId, key]))
+      .digest('hex');
+    return hex.slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
   }
 
   private requiresToolsApiSessionId(agentId: string, toolName: string): boolean {

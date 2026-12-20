@@ -857,6 +857,7 @@ server:
   expose_tools_api: per-agent # per-agent | all | none
   allowed_origins:
     - https://airlock.example.com
+  session_id_key: '${AIRLOCK_SESSION_ID_KEY}' # optional, see below
   management_api:
     enabled: true
     api_secret: '${MANAGEMENT_API_SECRET}'
@@ -913,6 +914,11 @@ and, when `expose_tools_api` enables it, the REST agent tool API
 - `management_api.port` defaults to `4113` and must not equal `server.port`.
   The agent data-plane and control-plane cannot share a socket.
 - `management_api.expose_hook_api` controls `/hook` on the management listener.
+- `session_id_key` (optional) makes session ids stable. Airlock maps the session an agent names to
+  its own id, which grants with `session_only` are bound to. By default that id is random per
+  process, so such grants stop matching after a restart. With a key, the id is an HMAC of agent and
+  session name: the same after a restart, unreadable and unguessable for upstream providers.
+  Changing the key changes every id.
 
 `expose_management_api` and `expose_hook_api` are deprecated aliases for one
 release. They still map into `management_api`, but new configs should use the
@@ -951,7 +957,7 @@ agents:
 
 ## Environment variable substitution
 
-Any value of the form `${VAR_NAME}` is replaced with the corresponding environment variable at config load time. Substitution applies to secret-bearing fields: provider `env` and `headers`, OAuth `client_id` / `client_secret`, agent `token`, `server.api_secret`, `management_api.api_secret`, approval-provider credentials (including generic webhook `headers`), and API `auth` values. Other strings (for example provider `url`, `command`, `args`, and `exec.env`) are used literally.
+Any value of the form `${VAR_NAME}` is replaced with the corresponding environment variable at config load time. Substitution applies to secret-bearing fields: provider `env` and `headers`, OAuth `client_id` / `client_secret`, agent `token`, `server.api_secret`, `server.session_id_key`, `management_api.api_secret`, approval-provider credentials (including generic webhook `headers`), and API `auth` values. Other strings (for example provider `url`, `command`, `args`, and `exec.env`) are used literally.
 
 ## Example configs
 

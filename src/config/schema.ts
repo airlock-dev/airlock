@@ -1134,6 +1134,11 @@ export const ServerConfig = z
     require_agent_tokens: z.boolean().default(false),
     allowed_origins: z.array(z.string()).default([]),
     expose_tools_api: ToolsApiModeConfig.default('per-agent'),
+    /**
+     * Derives session ids from this key instead of drawing them at random, so grants bound to a
+     * session survive a restart. Unset: random ids, as before.
+     */
+    session_id_key: EnvString.optional(),
     management_api: ManagementApiConfig.prefault({}),
     // Deprecated compatibility aliases. Runtime code must use management_api.
     expose_management_api: z.boolean().optional(),
