@@ -146,6 +146,19 @@ export class McpBackendAdapter implements BackendAdapter {
 
     try {
       beforeDispatch?.();
+      // A provider may itself be waiting (e.g. for its own approval); tell it when the agent leaves.
+      const signal = toolCall.signal;
+      if (signal) {
+        const data = await this.pool.callTool(
+          this.mcpId,
+          originalName,
+          effectiveArgs,
+          requestMeta,
+          beforeDispatch,
+          signal
+        );
+        return { success: true, data };
+      }
       const data = beforeDispatch
         ? await this.pool.callTool(
             this.mcpId,

@@ -1015,7 +1015,8 @@ export class HttpMcpClient {
     name: string,
     args: Record<string, unknown>,
     requestMeta?: McpRequestMeta,
-    beforeSend?: () => void
+    beforeSend?: () => void,
+    signal?: AbortSignal
   ): Promise<unknown> {
     return this.withSessionRetry('callTool', async () => {
       if (!this.client || !this.ready) throw new Error(`MCP ${this.id} not connected`);
@@ -1024,7 +1025,7 @@ export class HttpMcpClient {
         : { name, arguments: args };
       const invoke = (): Promise<unknown> => {
         beforeSend?.();
-        return this.client!.callTool(request, { timeout: this.requestTimeoutMs });
+        return this.client!.callTool(request, { timeout: this.requestTimeoutMs, signal });
       };
       return beforeSend ? this.sendGuardStorage.run(beforeSend, invoke) : invoke();
     });
