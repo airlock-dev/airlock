@@ -124,6 +124,9 @@
                   },
                   "mcp_apps": {
                     "type": "boolean"
+                  },
+                  "forward_meta": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -205,6 +208,9 @@
                     "additionalProperties": false
                   },
                   "mcp_apps": {
+                    "type": "boolean"
+                  },
+                  "forward_meta": {
                     "type": "boolean"
                   }
                 },
@@ -369,6 +375,9 @@
                     "additionalProperties": false
                   },
                   "mcp_apps": {
+                    "type": "boolean"
+                  },
+                  "forward_meta": {
                     "type": "boolean"
                   }
                 },

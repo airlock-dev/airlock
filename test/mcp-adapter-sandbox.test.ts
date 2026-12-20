@@ -280,6 +280,32 @@ describe('McpBackendAdapter sandbox', () => {
     });
   });
 
+  it('drops agent-supplied request metadata in ephemeral sandboxed calls with forward_meta: false', async () => {
+    const { McpBackendAdapter } = await import('../src/backend/mcp-adapter.js');
+
+    const adapter = new McpBackendAdapter('messages', makePool(), {
+      ...stdioConfig,
+      forward_meta: false,
+    });
+
+    await adapter.call({
+      tool: 'messages/get_chat_messages',
+      args: { chat_guid: 'chat-1' },
+      agentId: 'agent1',
+      meta: {
+        sandbox: baseSandbox,
+        downstreamSessionId: 'session-agent-1',
+        mcpRequestMeta: { progressToken: 'progress-1', 'vendor.example/override': true },
+      },
+    });
+
+    expect(mockCallTool).toHaveBeenCalledWith({
+      name: 'get_chat_messages',
+      arguments: { chat_guid: 'chat-1' },
+      _meta: { agentId: 'session-agent-1', authenticatedAgentId: 'agent1' },
+    });
+  });
+
   it('does not use ephemeral spawn for SSE servers even with sandbox', async () => {
     const { McpBackendAdapter } = await import('../src/backend/mcp-adapter.js');
 

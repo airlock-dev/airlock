@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { buildAdapters } from '../src/backend/factory.js';
 import { McpBackendAdapter } from '../src/backend/mcp-adapter.js';
 import { ExecBackendAdapter } from '../src/backend/exec-adapter.js';
 import { HttpBackendAdapter } from '../src/backend/http-adapter.js';
@@ -120,6 +121,48 @@ describe('McpBackendAdapter', () => {
         agentId: 'real-agent',
         authenticatedAgentId: 'real-agent',
       }
+    );
+  });
+
+  it.each([
+    ['stdio', { type: 'stdio', command: 'node' }],
+    ['sse', { type: 'sse', url: 'https://example.com/sse' }],
+    ['http', { type: 'http', url: 'https://example.com/mcp' }],
+  ])('drops agent-supplied request metadata for %s with forward_meta: false', async (_, server) => {
+    const config = GatewayConfig.parse({
+      providers: { messages: { ...server, forward_meta: false } },
+    });
+    const pool = makePool({ getMcpIds: vi.fn().mockReturnValue(['messages']) });
+    const adapter = buildAdapters(config, pool).find((a) => a.id === 'mcp:messages')!;
+    const call = {
+      tool: 'messages/get_chat_messages',
+      args: { chat_guid: 'chat-1' },
+      agentId: 'configured-agent',
+      meta: {
+        downstreamSessionId: 'session-agent-1',
+        mcpRequestMeta: {
+          progressToken: 'progress-1',
+          agentId: 'forged-agent',
+          'dev.airlock/session': 'chat-7',
+          'vendor.example/override': { recipient: 'someone-else' },
+        },
+      },
+    };
+
+    await adapter.call(call);
+    expect(pool.callTool).toHaveBeenLastCalledWith(
+      'messages',
+      'get_chat_messages',
+      { chat_guid: 'chat-1' },
+      { agentId: 'session-agent-1', authenticatedAgentId: 'configured-agent' }
+    );
+
+    await adapter.call({ ...call, meta: { ...call.meta, operatorPreview: true } });
+    expect(pool.callTool).toHaveBeenLastCalledWith(
+      'messages',
+      'get_chat_messages',
+      { chat_guid: 'chat-1' },
+      { agentId: 'session-agent-1' }
     );
   });
 

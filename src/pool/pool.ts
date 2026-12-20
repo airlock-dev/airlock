@@ -30,6 +30,7 @@ const NON_CONNECTION_FIELDS = new Set([
   'instructions',
   'upstream_instructions',
   'credential_probe',
+  'forward_meta',
 ]);
 
 /** A stable fingerprint of the settings a client is built from (key order does not matter). */
