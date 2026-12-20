@@ -181,7 +181,7 @@ export class AuditLogger {
     return this.db.queryAudit({ limit: n });
   }
 
-  query(filters: { agent?: string; tool?: string; since?: string; limit?: number }): AuditEntry[] {
+  query(filters: Parameters<AuditDb['queryAudit']>[0]): AuditEntry[] {
     return this.db.queryAudit(filters);
   }
 
