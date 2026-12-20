@@ -430,6 +430,7 @@ export class HitlEngine implements ApprovalApi {
     provider?: string;
     escalated?: boolean;
     escalationReason?: string;
+    session?: string;
     plan?: PlanEntry[];
     batchId?: string;
     batchCode?: string;
@@ -453,6 +454,7 @@ export class HitlEngine implements ApprovalApi {
         ...(r.subject
           ? { tier: r.subject.tier, provider: r.subject.provider, escalated: r.subject.escalated }
           : {}),
+        ...(r.subject?.sessionLabel ? { session: r.subject.sessionLabel } : {}),
         ...(r.escalationReason ? { escalationReason: r.escalationReason } : {}),
         ...(r.plan ? { plan: r.plan } : {}),
         ...(batch ? { batchId: batch.id, batchCode: batch.code } : {}),
@@ -878,6 +880,7 @@ export class HitlEngine implements ApprovalApi {
             escalated: req.subject.escalated,
           }
         : {}),
+      ...(req.subject?.sessionLabel ? { session: req.subject.sessionLabel } : {}),
       ...(req.escalationReason ? { escalationReason: req.escalationReason } : {}),
       ...(req.plan ? { plan: req.plan } : {}),
       ...(grantOptions.length > 0 ? { grantOptions } : {}),

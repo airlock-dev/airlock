@@ -71,6 +71,11 @@ export interface ApprovalSubject {
   tier: ToolTier;
   sessionId?: string;
   /**
+   * The session id exactly as the agent sent it (`_meta["dev.airlock/session"]`, the
+   * header or `?session=`). Claimed by the agent, shown to the approver, never used for matching.
+   */
+  sessionLabel?: string;
+  /**
    * True when something other than the allowlist demanded approval (a detector, command policy,
    * exec policy). Broad grants never cover escalated calls; only an exact `call` grant does,
    * because the operator saw those exact arguments.
