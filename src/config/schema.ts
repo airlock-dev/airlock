@@ -1201,6 +1201,8 @@ export const CliCommandConfig = z
     description: z.string().optional(),
     params: z.record(z.string(), CliParamConfig).prefault({}),
     cwd: PathString.optional(),
+    /** Extra environment for this command, merged over the CLI-level `env`. */
+    env: z.record(z.string(), EnvString).optional(),
     timeout: z.number().default(30),
   })
   .strict();
@@ -1211,6 +1213,14 @@ export const CliConfig = z
     discovered: PathString.optional(),
     shell: PathString.optional(),
     cwd: PathString.optional(),
+    /** Extra environment for every command of this CLI, discovered ones included. */
+    env: z.record(z.string(), EnvString).optional(),
+    /**
+     * Whether commands inherit the gateway's whole environment, including the variables that hold
+     * its own secrets. `false` gives them the safe allowlist stdio providers get, plus `env`. Set
+     * per CLI only, so a discovered command file cannot turn inheritance back on.
+     */
+    inherit_env: z.boolean().default(true),
     max_output_bytes: z.number().default(30_000),
     commands: z.record(z.string(), CliCommandConfig).prefault({}),
   })

@@ -429,3 +429,131 @@ describe('timeout handling', () => {
     expect(result.error).toMatch(/timed out/);
   }, 10_000);
 });
+
+describe('child environment', () => {
+  const tmpDir = join(tmpdir(), 'cli-env-test-' + Date.now());
+  const ALLOWED = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER'];
+  // /bin/sh sets these itself, whatever it is given.
+  const SHELL_SET = ['PWD', 'OLDPWD', 'SHLVL', '_'];
+
+  beforeAll(() => {
+    mkdirSync(tmpDir, { recursive: true });
+    process.env['AIRLOCK_TEST_GATEWAY_SECRET'] = 'gateway-secret';
+    process.env['AIRLOCK_TEST_CLI_TOKEN'] = 'cli-token';
+  });
+  afterAll(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+    delete process.env['AIRLOCK_TEST_GATEWAY_SECRET'];
+    delete process.env['AIRLOCK_TEST_CLI_TOKEN'];
+  });
+
+  function parseCli(cli: unknown): CliConfig {
+    return GatewayConfig.parse({ clis: { test: cli } }).clis['test'];
+  }
+
+  async function childEnv(config: CliConfig, command = 'env'): Promise<Record<string, string>> {
+    const adapter = new CliBackendAdapter('test', config);
+    const result = await adapter.call({ tool: `test/${command}`, args: {}, agentId: 'a1' });
+    expect(result.success).toBe(true);
+    const { stdout } = result.data as { stdout: string };
+    return Object.fromEntries(
+      stdout
+        .split('\n')
+        .filter((line) => line.includes('='))
+        .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])
+    );
+  }
+
+  it('inherits the gateway environment by default', async () => {
+    const config = parseCli({ commands: { env: { exec: 'env' } } });
+    expect(config.inherit_env).toBe(true);
+    expect((await childEnv(config))['AIRLOCK_TEST_GATEWAY_SECRET']).toBe('gateway-secret');
+  });
+
+  it('adds env on top of the inherited environment', async () => {
+    const env = await childEnv(
+      parseCli({
+        env: { TOKEN: '${AIRLOCK_TEST_CLI_TOKEN}', AIRLOCK_TEST_GATEWAY_SECRET: 'masked' },
+        commands: { env: { exec: 'env' } },
+      })
+    );
+    expect(env['TOKEN']).toBe('cli-token');
+    expect(env['AIRLOCK_TEST_GATEWAY_SECRET']).toBe('masked');
+    expect(env['PATH']).toBe(process.env['PATH']);
+  });
+
+  it('passes only the safe allowlist plus env with inherit_env: false', async () => {
+    const env = await childEnv(
+      parseCli({
+        inherit_env: false,
+        env: { TOKEN: '${AIRLOCK_TEST_CLI_TOKEN}' },
+        commands: { env: { exec: 'env' } },
+      })
+    );
+    expect(env['TOKEN']).toBe('cli-token');
+    expect(env['PATH']).toBe(process.env['PATH']);
+    expect(
+      Object.keys(env).filter((k) => ![...ALLOWED, ...SHELL_SET, 'TOKEN'].includes(k))
+    ).toEqual([]);
+  });
+
+  it('merges command env over the CLI-level env, for that command only', async () => {
+    const config = parseCli({
+      inherit_env: false,
+      env: { SHARED: 'cli', ONLY_CLI: '1' },
+      commands: {
+        env: { exec: 'env', env: { SHARED: 'command', TOKEN: '${AIRLOCK_TEST_CLI_TOKEN}' } },
+        other: { exec: 'env' },
+      },
+    });
+    expect(await childEnv(config)).toMatchObject({
+      SHARED: 'command',
+      ONLY_CLI: '1',
+      TOKEN: 'cli-token',
+    });
+    const other = await childEnv(config, 'other');
+    expect(other['SHARED']).toBe('cli');
+    expect(other['TOKEN']).toBeUndefined();
+  });
+
+  it('applies to discovered commands, which cannot turn inheritance back on', async () => {
+    const discovered = join(tmpDir, 'inherit.yaml');
+    writeFileSync(discovered, 'commands:\n  env:\n    exec: env\n');
+    const env = await childEnv(parseCli({ discovered, inherit_env: false }));
+    expect(env['AIRLOCK_TEST_GATEWAY_SECRET']).toBeUndefined();
+
+    writeFileSync(discovered, 'commands:\n  env:\n    exec: env\n    inherit_env: true\n');
+    const adapter = new CliBackendAdapter('test', parseCli({ discovered, inherit_env: false }));
+    expect(await adapter.listTools()).toEqual([]);
+  });
+
+  it('keeps ${VAR} in a discovered env literal, even when the variable is unset', async () => {
+    const discovered = join(tmpDir, 'literal.yaml');
+    writeFileSync(
+      discovered,
+      "commands:\n  env:\n    exec: env\n    env:\n      A: '${AIRLOCK_TEST_GATEWAY_SECRET}'\n      B: '${AIRLOCK_TEST_UNSET_VAR}'\n      C: plain\n"
+    );
+    expect(await childEnv(parseCli({ discovered, inherit_env: false }))).toMatchObject({
+      A: '${AIRLOCK_TEST_GATEWAY_SECRET}',
+      B: '${AIRLOCK_TEST_UNSET_VAR}',
+      C: 'plain',
+    });
+  });
+
+  it('does not let a discovered env override CLI-level env keys', async () => {
+    const discovered = join(tmpDir, 'override.yaml');
+    writeFileSync(
+      discovered,
+      'commands:\n  env:\n    exec: env\n    env:\n      SHARED: discovered\n      OWN: discovered\n'
+    );
+    expect(
+      await childEnv(parseCli({ discovered, inherit_env: false, env: { SHARED: 'cli' } }))
+    ).toMatchObject({ SHARED: 'cli', OWN: 'discovered' });
+  });
+
+  it('fails config parsing when an env reference is unset', () => {
+    expect(() => parseCli({ env: { TOKEN: '${AIRLOCK_TEST_UNSET_VAR}' } })).toThrow(
+      'AIRLOCK_TEST_UNSET_VAR'
+    );
+  });
+});

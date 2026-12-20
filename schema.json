@@ -1281,6 +1281,19 @@
           "cwd": {
             "type": "string"
           },
+          "env": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "inherit_env": {
+            "default": true,
+            "type": "boolean"
+          },
           "max_output_bytes": {
             "default": 30000,
             "type": "number"
@@ -1348,6 +1361,15 @@
                 },
                 "cwd": {
                   "type": "string"
+                },
+                "env": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
                 },
                 "timeout": {
                   "default": 30,
