@@ -13,6 +13,7 @@ import { EventService } from './events/service.js';
 import { HitlEngine } from './hitl/engine.js';
 import { HitlBatcher } from './hitl/batcher.js';
 import { createGrantStore, engineOptionsFromConfig, wireBatcher } from './hitl/runtime.js';
+import { buildPolicyView } from './hitl/policy-view.js';
 import { AuditLogger } from './audit/logger.js';
 import { hitlApiPlugin } from './hitl/api.js';
 import { auditApiPlugin } from './audit/api.js';
@@ -368,6 +369,16 @@ export class Gateway {
       this.approvalRoutes.registerRoutes(adminApp);
       adminApp.get('/admin/tools', (_request, reply) => {
         return reply.send({ tools: this.registry.getAllTools(), errors: [] });
+      });
+      // Read-only: every tool and alias with the decision each agent gets.
+      adminApp.get('/admin/policy', (_request, reply) => {
+        return reply.send(
+          buildPolicyView({
+            config: this.config,
+            allowlist: this.allowlist,
+            registry: this.registry,
+          })
+        );
       });
       adminApp.get('/activity', (_request, reply) => {
         return reply.send({ events: this.activityStream.recent() });
