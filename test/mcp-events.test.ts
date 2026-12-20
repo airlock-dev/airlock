@@ -806,6 +806,40 @@ describe('End-to-end MCP Events gateway (poll + push + revocation)', () => {
     await expect(forgedPoll).rejects.toMatchObject({ code: EVENTS_ERROR_CODES.Forbidden });
   });
 
+  it.each([
+    ['cancelled', 'hitl_cancelled', undefined],
+    ['something-new', 'error', 'Unexpected approval result: something-new'],
+  ])('fails closed when an event approval resolves as %s', async (result, audited, error) => {
+    const h = await buildHarness({
+      agentConfig: makeAgentConfig({
+        events: { allow: [], ask: ['pagerduty/incident.created'], deny: [] },
+      }),
+      events: [incidentDescriptor],
+      pollEventsQueue: [[]],
+    });
+    vi.spyOn(h.hitlEngine, 'create').mockReturnValue({
+      id: 'ticket-1',
+      code: 'ABC123',
+      result: Promise.resolve(result as 'cancelled'),
+    });
+
+    await expect(
+      h.downstreamClient.pollEvents({
+        name: 'pagerduty/incident.created',
+        arguments: { severity: 'P1' },
+        cursor: null,
+      })
+    ).rejects.toMatchObject({ code: EVENTS_ERROR_CODES.Forbidden });
+    expect(h.upstream.pollCalls).toHaveLength(0);
+    expect(h.auditLogger.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tool: 'event:pagerduty/incident.created',
+        result: audited,
+        ...(error ? { error } : {}),
+      })
+    );
+  });
+
   it('prevents tool provider/tier grants from authorizing events.ask and enforces cross-session lease isolation', async () => {
     const auditLogger = makeMockAuditLogger();
     const grants = new GrantStore(undefined);

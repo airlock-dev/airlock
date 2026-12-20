@@ -194,6 +194,57 @@ describe('hitlGateMiddleware', () => {
     await pending;
     expect(ctx.args).toEqual({ token: 'secret-token', command: 'deploy' });
   });
+
+  // The ticket is resolved by hand: no current engine path hands a waiting gate these results.
+  function gateWithTicketResult(result: unknown) {
+    const ticket = { id: 'ticket-1', code: 'ABC123', result: Promise.resolve(result) };
+    const auditLogger = { log: vi.fn() } as any;
+    const ctx = makeCtx({
+      args: { repo: 'test' },
+      meta: { policyAsk: true },
+      deps: {
+        ...makeCtx().deps,
+        hitlEngine: {
+          defaultMode: 'sync',
+          consumeGrant: vi.fn(),
+          create: vi.fn().mockReturnValue(ticket),
+          buildNotification: vi.fn(),
+        } as any,
+        auditLogger,
+      },
+    });
+    const next = vi.fn(okNext);
+    return { response: hitlGateMiddleware()(ctx, next), next, auditLogger };
+  }
+
+  it('executes an approved call', async () => {
+    const { response, next } = gateWithTicketResult('approved');
+    expect((await response).text).toBe('ok');
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['cancelled', { result: 'hitl_cancelled' }, 'Approval request was cancelled.'],
+    ...['something-new', undefined].map((result) => [
+      result,
+      { result: 'error', error: `Unexpected approval result: ${String(result)}` },
+      `Unexpected approval result: ${String(result)}. Nothing was executed.`,
+    ]),
+  ])('fails closed when the ticket resolves as %s', async (result, audited, message) => {
+    const { response, next, auditLogger } = gateWithTicketResult(result);
+    const { result: callResult, text } = await response;
+    expect(next).not.toHaveBeenCalled();
+    expect(callResult).toMatchObject({ isError: true });
+    expect(text).toBe(message);
+    expect(auditLogger.log).toHaveBeenCalledOnce();
+    expect(auditLogger.log).toHaveBeenCalledWith({
+      agent_id: 'agent1',
+      request_id: 'test',
+      tool: 'github/create_pr',
+      args: JSON.stringify({ repo: 'test' }),
+      ...(audited as object),
+    });
+  });
 });
 
 describe('rateLimiterMiddleware', () => {
