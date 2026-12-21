@@ -332,4 +332,31 @@ describe('CliBackendAdapter sandbox', () => {
 
     expect(spawn).toHaveBeenCalledWith('/bin/bash', expect.any(Array), expect.any(Object));
   });
+
+  it('restricts the environment of sandboxed commands with inherit_env: false', async () => {
+    const { CliBackendAdapter } = await import('../src/backend/cli/adapter.js');
+    const { spawn } = await import('child_process');
+    vi.stubEnv('AIRLOCK_TEST_GATEWAY_SECRET', 'gateway-secret');
+
+    const adapter = new CliBackendAdapter(
+      'test',
+      makeCliConfig({
+        inherit_env: false,
+        env: { TOKEN: 'cli-token' },
+        commands: { deploy: { exec: 'make deploy', params: {}, timeout: 30 } },
+      })
+    );
+    await adapter.call({
+      tool: 'test/deploy',
+      args: {},
+      agentId: 'agent1',
+      meta: { sandbox: baseSandbox },
+    });
+    vi.unstubAllEnvs();
+
+    const [, args, options] = vi.mocked(spawn).mock.calls[0];
+    expect(args).toEqual(['-c', 'sandbox-wrap(make deploy)']);
+    expect(options.env).toMatchObject({ PATH: process.env['PATH'], TOKEN: 'cli-token' });
+    expect(options.env).not.toHaveProperty('AIRLOCK_TEST_GATEWAY_SECRET');
+  });
 });

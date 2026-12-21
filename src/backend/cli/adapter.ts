@@ -2,11 +2,12 @@ import { spawn } from 'child_process';
 import { readFileSync } from 'fs';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
+import { getDefaultEnvironment } from '@modelcontextprotocol/client/stdio';
 import { ProtocolError, type Tool } from '@modelcontextprotocol/server';
 import type { ValidateFunction } from 'ajv';
 import type { BackendAdapter } from '../types.js';
 import type { ToolCall, ToolResult } from '../../types.js';
-import { CliCommandConfig, type CliConfig } from '../../config/schema.js';
+import { CliCommandConfig, type CliConfig, withEnvVarResolution } from '../../config/schema.js';
 import { buildCommand } from './builder.js';
 import { childLogger } from '../../util/logger.js';
 import { wrapCommandWithSandbox, type ResolvedSandboxConfig } from '../../sandbox/index.js';
@@ -49,8 +50,15 @@ export class CliBackendAdapter implements BackendAdapter {
         const parsed: unknown = parseYaml(raw);
         const obj = parsed as Record<string, unknown> | null;
         if (obj?.commands && typeof obj.commands === 'object') {
-          const validated = z.record(z.string(), CliCommandConfig).safeParse(obj.commands);
+          // A discovered file is generated input: its `env` stays literal, so it cannot pull gateway
+          // variables back in, and it yields to the operator's CLI-level `env`.
+          const validated = withEnvVarResolution(false, () =>
+            z.record(z.string(), CliCommandConfig).safeParse(obj.commands)
+          );
           if (validated.success) {
+            for (const cmd of Object.values(validated.data)) {
+              cmd.env = { ...cmd.env, ...config.env };
+            }
             this.commands = { ...validated.data, ...this.commands };
           } else {
             log.warn(
@@ -138,15 +146,29 @@ export class CliBackendAdapter implements BackendAdapter {
       }
     }
 
-    return this.exec(effectiveCommand, cwd, timeoutMs);
+    return this.exec(effectiveCommand, this.childEnv(cmdConfig), cwd, timeoutMs);
   }
 
   async stop(): Promise<void> {}
 
-  private exec(command: string, cwd?: string, timeoutMs = 30000): Promise<ToolResult> {
+  private childEnv(cmd: CliCommandConfig): NodeJS.ProcessEnv {
+    return {
+      ...(this.config.inherit_env === false ? getDefaultEnvironment() : process.env),
+      ...this.config.env,
+      ...cmd.env,
+    };
+  }
+
+  private exec(
+    command: string,
+    env: NodeJS.ProcessEnv,
+    cwd?: string,
+    timeoutMs = 30000
+  ): Promise<ToolResult> {
     return new Promise((resolve) => {
       const child = spawn(this.shell, ['-c', command], {
         cwd,
+        env,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
 
