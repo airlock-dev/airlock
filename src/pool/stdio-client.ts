@@ -174,7 +174,8 @@ export class StdioMcpClient {
     name: string,
     args: Record<string, unknown>,
     requestMeta?: McpRequestMeta,
-    beforeSend?: () => void
+    beforeSend?: () => void,
+    signal?: AbortSignal
   ): Promise<unknown> {
     if (!this.client || !this.ready) throw new Error(`MCP ${this.id} not connected`);
     const request = requestMeta
@@ -182,7 +183,7 @@ export class StdioMcpClient {
       : { name, arguments: args };
     const invoke = (): Promise<unknown> => {
       beforeSend?.();
-      return this.client!.callTool(request);
+      return this.client!.callTool(request, signal ? { signal } : undefined);
     };
     return beforeSend ? this.sendGuardStorage.run(beforeSend, invoke) : invoke();
   }

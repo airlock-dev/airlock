@@ -226,7 +226,8 @@ export class ToolRegistry {
     namespacedName: string,
     args: Record<string, unknown>,
     agentId: string,
-    meta?: Record<string, unknown>
+    meta?: Record<string, unknown>,
+    signal?: AbortSignal
   ): Promise<unknown> {
     const resolvedName = this.resolveToolName(namespacedName, agentId);
     if (resolvedName !== namespacedName) {
@@ -237,7 +238,13 @@ export class ToolRegistry {
     for (const adapter of this.adapters) {
       const prefix = getAdapterPrefix(adapter);
       if (prefix && resolvedName.startsWith(prefix)) {
-        const result = await adapter.call({ tool: resolvedName, args, agentId, meta });
+        const result = await adapter.call({
+          tool: resolvedName,
+          args,
+          agentId,
+          meta,
+          ...(signal ? { signal } : {}),
+        });
         if (!result.success) {
           throw new Error(result.error ?? 'Tool call failed');
         }
