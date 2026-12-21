@@ -56,6 +56,7 @@ export function approvalSubjectFor(ctx: ToolCallContext): ApprovalSubject {
     provider: providerIdForTool(ctx.toolName),
     tier: ctx.deps.registry.toolTier?.(ctx.agentId, ctx.toolName) ?? 'destructive',
     ...(typeof sessionId === 'string' ? { sessionId } : {}),
+    ...(typeof ctx.meta.sessionLabel === 'string' ? { sessionLabel: ctx.meta.sessionLabel } : {}),
     escalated: ctx.meta.needsApproval === true,
     ...(detectorEscalated ? { detectorEscalated: true } : {}),
   };

@@ -269,7 +269,8 @@ Lists all pending approval requests.
 fields appear only when they apply: `context` (the agent's stated `reason` and `note`),
 `sandbox` (resolved sandbox summary), `tier` / `provider` / `escalated` (the
 grant subject), `plan` (the calls listed in an `airlock/request_approval` plan),
-`batchId` / `batchCode` (notification batch), and `grantOptions` (grant scopes
+`session` (the session id the agent sent, as sent: shown to the approver, never used to match
+grants), `batchId` / `batchCode` (notification batch), and `grantOptions` (grant scopes
 this request can be widened into).
 
 ### `POST /hitl/approve/:id`
