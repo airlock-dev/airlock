@@ -43,9 +43,22 @@ describe('policy view', () => {
   it('gives the configured decision per agent, from the allowlist engine', () => {
     expect(Object.fromEntries(view().tools.map((t) => [t.name, t.agents]))).toEqual({
       'tv/install-app': { 'agent-a': { base: 'ask' }, mac: { base: 'ask' } },
-      'tv/logs': { 'agent-a': { base: 'deny' }, mac: { base: 'ask' } },
-      'up/install': { 'agent-a': { base: 'deny' }, mac: { base: 'deny' } },
-      'up/key': { 'agent-a': { base: 'deny' }, mac: { base: 'allow' } },
+      'tv/logs': { 'agent-a': { base: 'none' }, mac: { base: 'ask' } },
+      'up/install': { 'agent-a': { base: 'none' }, mac: { base: 'none' } },
+      'up/key': { 'agent-a': { base: 'none' }, mac: { base: 'allow' } },
     });
+  });
+
+  it('tells a ban on a tool the agent would have from no access at all', () => {
+    const base = (o: Record<string, unknown>) =>
+      buildPolicyView({
+        config,
+        allowlist: new AllowlistEngine({ mac: list(o) } as unknown as Record<string, AgentConfig>),
+        registry: { getAllTools: () => [] } as never,
+      }).tools.map((t) => t.agents.mac.base);
+    // Order: tv/install-app, tv/logs
+    expect(base({ allow: ['tv/*'], deny: ['tv/install-app'] })).toEqual(['deny', 'allow']);
+    // A ban on something the agent does not have anyway is still no access.
+    expect(base({ deny: ['tv/*'] })).toEqual(['none', 'none']);
   });
 });
