@@ -35,10 +35,10 @@ function nonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-function mcpRequestMeta(toolCall: ToolCall): McpRequestMeta | undefined {
+function mcpRequestMeta(toolCall: ToolCall, forwardMeta: boolean): McpRequestMeta | undefined {
   const meta = toolCall.meta;
   const downstreamSessionId = meta?.[DOWNSTREAM_SESSION_ID_META_KEY];
-  const existing = meta?.[MCP_REQUEST_META_KEY];
+  const existing = forwardMeta ? meta?.[MCP_REQUEST_META_KEY] : undefined;
   // Operator approval previews run in an isolated ephemeral session and must never be
   // attributed to the requesting agent's durable identity or advance its watermarks.
   if (meta?.[OPERATOR_PREVIEW_META_KEY] === true) {
@@ -108,7 +108,7 @@ export class McpBackendAdapter implements BackendAdapter {
     }
     const originalName = toolCall.tool.slice(prefix.length);
     const sandbox = toolCall.meta?.sandbox as ResolvedSandboxConfig | undefined;
-    const requestMeta = mcpRequestMeta(toolCall);
+    const requestMeta = mcpRequestMeta(toolCall, this.serverConfig?.forward_meta !== false);
     const uploadPlan = toolCall.meta?.uploadPlan as UploadExecutionPlan | undefined;
 
     const sessionId =

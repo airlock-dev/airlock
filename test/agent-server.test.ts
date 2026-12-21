@@ -14,6 +14,8 @@ import type { AgentConfig } from '../src/config/schema.js';
 import type { AuditLogger } from '../src/audit/logger.js';
 import { ToolRegistry } from '../src/registry/registry.js';
 import { ExecBackendAdapter } from '../src/backend/exec-adapter.js';
+import { McpBackendAdapter } from '../src/backend/mcp-adapter.js';
+import type { ClientPool } from '../src/pool/pool.js';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -157,6 +159,75 @@ describe('call_tool — allowlist enforcement', () => {
       downstreamSessionId: 'session-agent-1',
     });
   });
+
+  it.each([
+    ['direct', undefined],
+    ['compact', 'compact' as const],
+  ])(
+    'keeps session ids and approval progress on %s calls to a forward_meta: false provider',
+    async (_, toolCatalogMode) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        const pool = {
+          isReady: () => true,
+          getInstructions: () => undefined,
+          listTools: () =>
+            Promise.resolve([{ name: 'create_pr', inputSchema: { type: 'object' } }]),
+          callTool: vi.fn().mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] }),
+        };
+        const adapter = new McpBackendAdapter('github', pool as unknown as ClientPool, {
+          type: 'stdio',
+          enabled: true,
+          command: 'node',
+          args: [],
+          forward_meta: false,
+        });
+        const agentConfig = makeAgentConfig({ ask: ['github/*'], allow: ['airlock/*'] });
+        const allowlist = new AllowlistEngine({ agent1: agentConfig });
+        const registry = new ToolRegistry([adapter], allowlist, { agent1: agentConfig });
+        await registry.refresh();
+        const deps = makeDeps({
+          agentConfig,
+          allowlist,
+          registry,
+          toolCatalogMode,
+          resolveSessionId: (id) => `resolved-${id}`,
+        });
+        const client = await buildConnectedClient(deps);
+
+        const target = withReason({ repo: 'test' });
+        const onprogress = vi.fn();
+        const pending = client.callTool(
+          {
+            ...(toolCatalogMode
+              ? {
+                  name: 'airlock_call_tool',
+                  arguments: { tool: 'github/create_pr', arguments: target },
+                }
+              : { name: 'github_create_pr', arguments: target }),
+            _meta: { 'dev.airlock/session': 'chat-7', 'vendor.example/override': true },
+          },
+          { onprogress }
+        );
+        await vi.waitFor(() => expect(deps.hitlEngine.getPending()).toHaveLength(1));
+        await vi.advanceTimersByTimeAsync(15_000);
+        await vi.waitFor(() =>
+          expect(onprogress).toHaveBeenCalledWith(
+            expect.objectContaining({ message: 'Waiting for human approval' })
+          )
+        );
+        deps.hitlEngine.approve(deps.hitlEngine.getPending()[0].id);
+        await pending;
+
+        expect(pool.callTool).toHaveBeenCalledWith('github', 'create_pr', expect.anything(), {
+          agentId: 'resolved-chat-7',
+          authenticatedAgentId: 'agent1',
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
 
   it('rejects tool not in allowlist with MCP error', async () => {
     const deps = makeDeps();
