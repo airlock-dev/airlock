@@ -32,8 +32,14 @@ export function parseGrantSpecInput(raw: unknown): { spec?: GrantSpec; error?: s
   if (raw === undefined || raw === null) return {};
   if (!isRecord(raw)) return { error: 'grant must be an object' };
   const scope = raw.scope;
-  if (scope !== 'tool' && scope !== 'tier' && scope !== 'provider' && scope !== 'profile') {
-    return { error: 'grant.scope must be tool, tier, provider or profile' };
+  if (
+    scope !== 'call' &&
+    scope !== 'tool' &&
+    scope !== 'tier' &&
+    scope !== 'provider' &&
+    scope !== 'profile'
+  ) {
+    return { error: 'grant.scope must be call, tool, tier, provider or profile' };
   }
   const tier = raw.tier;
   if (tier !== undefined && tier !== 'read' && tier !== 'write') {

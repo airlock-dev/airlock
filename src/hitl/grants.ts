@@ -86,7 +86,8 @@ export interface ApprovalSubject {
 
 /** An operator's request to turn an approval into a grant. */
 export interface GrantSpec {
-  scope: 'tool' | 'tier' | 'provider' | 'profile';
+  /** `call` = this exact call (same tool, same arguments) again, e.g. for 15 minutes. */
+  scope: 'call' | 'tool' | 'tier' | 'provider' | 'profile';
   /** For scope=tier: which tier to cover (default: the request's own tier, capped at write). */
   tier?: 'read' | 'write';
   /** For scope=tier: limit to the request's provider (default true). */

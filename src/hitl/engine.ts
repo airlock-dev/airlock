@@ -718,6 +718,9 @@ export class HitlEngine implements ApprovalApi {
       );
     }
     switch (spec.scope) {
+      // The narrowest grant, bound to the fingerprint of the arguments the operator saw.
+      case 'call':
+        return { kind: 'call', tool: subject.tool, fingerprint: subject.fingerprint };
       case 'tool':
         return { kind: 'tool', tool: subject.tool };
       case 'tier': {
