@@ -223,6 +223,19 @@ export function hitlGateMiddleware(): Middleware {
       });
       return errorResponse('Approval timed out. Re-request when operator is available.');
     }
+    // Fail closed: only an explicit approval may execute, never a result this gate does not know.
+    if (result !== 'approved') {
+      const error = `Unexpected approval result: ${String(result)}`;
+      auditLogger.log({
+        agent_id: ctx.agentId,
+        request_id: ctx.callId,
+        tool: ctx.toolName,
+        args: serializeAuditArgs(ctx.args, ctx.meta),
+        result: 'error',
+        error,
+      });
+      return errorResponse(`${error}. Nothing was executed.`);
+    }
 
     return next();
   };

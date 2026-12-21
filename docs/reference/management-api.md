@@ -385,7 +385,8 @@ Returns an array of audit entries, newest first:
 One tool call writes several rows that share a `request_id`: `received` when it
 enters the pipeline, `dispatched` when it is handed downstream, then a terminal
 `result` such as `success`, `error`, `denied`, `arg_policy_denied`,
-`hitl_approved`, `hitl_denied`, `hitl_timeout`, or `hitl_disconnected`.
+`hitl_approved`, `hitl_denied`, `hitl_timeout`, `hitl_disconnected`, or
+`hitl_cancelled`.
 `hitl_code` is the approval code when the call went through approval. `since`
 compares against `ts`.
 

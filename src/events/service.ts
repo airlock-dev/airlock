@@ -1045,6 +1045,35 @@ export class EventService {
       );
     }
 
+    if (result === 'cancelled') {
+      auditLogger.log({
+        agent_id: ctx.agentId,
+        request_id: callId,
+        tool: approvalTarget,
+        args: JSON.stringify(approvalArgs),
+        result: 'hitl_cancelled',
+      });
+      throw createEventsError(
+        EVENTS_ERROR_CODES.Forbidden,
+        'Event subscription approval was cancelled',
+        { reason: 'hitl_cancelled' }
+      );
+    }
+
+    // Fail closed: only an explicit approval may subscribe, never a result this gate does not know.
+    if (result !== 'approved') {
+      const error = `Unexpected approval result: ${String(result)}`;
+      auditLogger.log({
+        agent_id: ctx.agentId,
+        request_id: callId,
+        tool: approvalTarget,
+        args: JSON.stringify(approvalArgs),
+        result: 'error',
+        error,
+      });
+      throw createEventsError(EVENTS_ERROR_CODES.Forbidden, error, { reason: 'hitl_unexpected' });
+    }
+
     // Propagate exact grant provenance from the approved ticket (covering maxUses: 1 and
     // sweepPending auto-approvals, where listGrants() scanning by approvalId would miss).
     if (ticket.grantMeta) {
