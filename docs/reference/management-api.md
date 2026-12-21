@@ -351,12 +351,14 @@ curl -X POST http://localhost:4113/hitl/deny/550e8400-e29b-41d4-a716-44665544000
 
 Query the audit log. All parameters are optional:
 
-| Parameter | Description                                       |
-| --------- | ------------------------------------------------- |
-| `agent`   | Filter by agent ID                                |
-| `tool`    | Filter by tool name                               |
-| `since`   | ISO 8601 timestamp — only entries after this time |
-| `limit`   | Maximum number of entries to return               |
+| Parameter    | Description                                          |
+| ------------ | ---------------------------------------------------- |
+| `agent`      | Filter by agent ID                                   |
+| `tool`       | Filter by tool name                                  |
+| `since`      | ISO 8601 timestamp — only entries after this time    |
+| `limit`      | Maximum number of entries to return                  |
+| `before`     | Only entries with a smaller `id` (keyset paging)     |
+| `request_id` | Only rows of these calls, comma-separated (1 to 200) |
 
 ```bash
 curl -H "Authorization: Bearer $MANAGEMENT_API_SECRET" \
@@ -388,6 +390,10 @@ enters the pipeline, `dispatched` when it is handed downstream, then a terminal
 `hitl_approved`, `hitl_denied`, `hitl_timeout`, or `hitl_disconnected`.
 `hitl_code` is the approval code when the call went through approval. `since`
 compares against `ts`.
+
+To page through the whole log, pass the smallest `id` of the previous page as `before`. Entries are
+ordered by `id`, so no row is skipped or repeated even when several share one `ts`. `request_id`
+returns every row of the given calls, for example to show how a call was decided.
 
 ### `GET /events`
 

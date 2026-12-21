@@ -286,6 +286,10 @@ export class AuditDb {
     tool?: string;
     since?: string;
     limit?: number;
+    /** Only rows with a smaller id (keyset paging). */
+    before?: number;
+    /** Only rows of these calls. */
+    requestIds?: string[];
   }): AuditEntry[] {
     const conditions: string[] = [];
     const params: Record<string, unknown> = {};
@@ -302,13 +306,26 @@ export class AuditDb {
       conditions.push('ts >= @since');
       params.since = filters.since;
     }
+    if (filters.before !== undefined) {
+      conditions.push('id < @before');
+      params.before = filters.before;
+    }
+    if (filters.requestIds) {
+      const names = filters.requestIds.map((id, i) => {
+        params[`rid${i}`] = id;
+        return `@rid${i}`;
+      });
+      conditions.push(`request_id IN (${names.join(', ')})`);
+    }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    // Paging needs a strict order; several rows can share one ts, never an id.
+    const order = filters.before !== undefined || filters.requestIds ? 'id' : 'ts';
     const limit = clampLimit(filters.limit, 100, 10000);
     params.limit = limit;
 
     return this.db
-      .prepare(`SELECT * FROM audit_log ${where} ORDER BY ts DESC LIMIT @limit`)
+      .prepare(`SELECT * FROM audit_log ${where} ORDER BY ${order} DESC LIMIT @limit`)
       .all(params) as AuditEntry[];
   }
 
