@@ -587,6 +587,31 @@ not the filtered tool list an agent receives.
 }
 ```
 
+### `GET /admin/policy`
+
+Returns every tool a provider offers and every alias from `tool_overrides`, with the decision each
+agent gets from its configured rules. The decisions come from the same allowlist engine that handles
+tool calls, so a UI can show what applies without re-implementing pattern precedence.
+
+```json
+{
+  "agents": ["claude-code", "research"],
+  "tools": [
+    {
+      "name": "github/create_pr",
+      "available": true,
+      "profiles": ["developer"],
+      "agents": { "claude-code": { "base": "ask" }, "research": { "base": "none" } }
+    }
+  ]
+}
+```
+
+`alias_of` is set for an alias and names the provider tool behind it. `available` says whether a
+provider currently offers the tool. `profiles` lists the profiles whose allow/ask lists cover the
+name. `base` is `allow`, `ask`, `deny` where the config forbids a tool the agent would otherwise
+have, or `none` where it simply has no access; grants come on top (see `GET /hitl/grants`).
+
 ### `GET /activity`
 
 Returns recent activity events for dashboard-style clients.
