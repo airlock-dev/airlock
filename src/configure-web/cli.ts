@@ -1000,6 +1000,7 @@ interface RemoteHealth {
 }
 
 interface RemotePendingApproval {
+  risk?: import('../risk.js').Risk;
   id: string;
   code: string;
   agentId?: string;
@@ -1139,6 +1140,7 @@ async function readRemoteAuditLogs(
                     subject: {
                       ...(entry.tier ? { tier: entry.tier } : {}),
                       ...(entry.provider ? { provider: entry.provider } : {}),
+                      ...(entry.risk ? { risk: entry.risk } : {}),
                       ...(entry.escalated !== undefined ? { escalated: entry.escalated } : {}),
                     },
                   }
@@ -1167,7 +1169,12 @@ function registerRemoteGatewayRoutes(
       const response = await remoteGatewayFetch(
         remoteGateway,
         '/approval-preview/' + encodeURIComponent(id),
-        { method: 'POST' }
+        {
+          method: 'POST',
+          ...((request.body as { confirm?: boolean } | undefined)?.confirm === true
+            ? { headers: { 'content-type': 'application/json' }, body: '{"confirm":true}' }
+            : {}),
+        }
       );
       return reply.code(response.status).send(await response.json());
     } catch {
@@ -3098,6 +3105,8 @@ export const CLASSIC_HTML = `<!doctype html>
         tool: request.tool || '',
         args: stripAirlockContext(args),
         kind: request.kind || parseArgs(request.meta).kind,
+        risk: request.risk || parseArgs(request.meta).subject?.risk,
+        escalated: request.escalated || parseArgs(request.meta).subject?.escalated,
         context,
         status: request.status || 'pending',
         createdAt: request.createdAt || request.created_at || '',
@@ -3191,7 +3200,7 @@ export const CLASSIC_HTML = `<!doctype html>
         '<div class="log-cell"><strong>' + escapeHtml(question ? 'pending question' : 'pending approval') + '</strong><br>' + escapeHtml(formatTime(entry.createdAt)) + '</div>' +
         '<div class="log-cell">' + escapeHtml(entry.agentId) + '</div>' +
         '<div class="log-cell">' + escapeHtml(question ? questionText(entry) : entry.tool) + '<br><span class="subtle">' + escapeHtml(question ? entry.tool : 'code ' + entry.code) + '</span></div>' +
-        '<div class="log-cell"><span class="tag tag-warn">' + escapeHtml(question ? 'question' : entry.status) + '</span></div>' +
+        '<div class="log-cell"><span class="tag tag-warn">' + escapeHtml(entry.risk ? entry.risk.level+' risk' : question ? 'question' : entry.status) + '</span></div>' +
         '<pre class="log-args">' + escapeHtml(question ? questionPreview(entry) : approvalPreview(entry)) + '</pre>' +
         '<div class="approval-actions">' + approvalButtons(entry) + '</div>' +
       '</div>';
@@ -3202,8 +3211,8 @@ export const CLASSIC_HTML = `<!doctype html>
       const review = entry.kind === 'result';
       if (!state.approvals) return '';
       const approveLabel = review ? 'Share result' : isUserQuestion(entry) ? 'Confirm' : 'Approve';
-      const remember = !review && !isUserQuestion(entry);
-      const primary = review && !inDetails ? '<button>Review</button>' :
+      const remember = !review && !entry.escalated && !isUserQuestion(entry);
+      const primary = (review || entry.risk?.confirm) && !inDetails ? '<button>Review</button>' :
         '<button class="approve" data-approval-action="approve" data-code="' + escapeHtml(code) + '"' + (review ? ' disabled' : '') + '>' + escapeHtml(approveLabel) + '</button>';
       return primary +
         (remember ? '<button class="approve" data-approval-action="approve" data-code="' + escapeHtml(code) + '" data-remember="temporary" data-duration="3600000">Allow 1h</button>' : '') +
@@ -3246,7 +3255,7 @@ export const CLASSIC_HTML = `<!doctype html>
       if (!pending) return;
       state.currentApprovalId = pending.id;
       const question = isUserQuestion(pending);
-      el('approvalModalTitle').textContent = question ? questionText(pending) : pending.tool;
+      el('approvalModalTitle').textContent = pending.risk ? pending.risk.level.toUpperCase()+' RISK · '+pending.tool+' · '+pending.risk.reasons.join(', ') : question ? questionText(pending) : pending.tool;
       el('approvalModalMeta').textContent = 'agent ' + pending.agentId + ' · code ' + pending.code;
       el('approvalModalBody').innerHTML =
         '<div id="approvalFetchedPreview" hidden></div>' +
@@ -3262,14 +3271,41 @@ export const CLASSIC_HTML = `<!doctype html>
       el('approvalModal').classList.add('open');
       if (!question && state.approvals) loadApprovalPreview(pending.id, pending.kind === 'result');
       el('approvalModalFooter').querySelectorAll('[data-approval-action]').forEach((button) => {
-        button.addEventListener('click', () => {
-          actApproval(
-            button.dataset.approvalAction,
-            button.dataset.code,
-            button.dataset.remember || '',
-            button.dataset.duration || '',
-            button.dataset.reviewToken
-          ).catch((error) => alert(error.message));
+        button.addEventListener('click', async () => {
+          if(pending.risk?.confirm && button.dataset.approvalAction==='approve' && !button.dataset.reviewToken){
+            button.disabled=true;
+            try {
+              const res=await fetch('/approval-preview/'+encodeURIComponent(pending.id),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:true})});
+              const challenge=await res.json();
+              if(!res.ok||!challenge.reviewToken) throw Error('Confirmation unavailable');
+              button.dataset.reviewToken=challenge.reviewToken;
+              for(let ms=challenge.delayMs;ms>0;ms-=1000){
+                button.textContent='Confirm in '+Math.ceil(ms/1000)+'s';
+                await new Promise(resolve=>setTimeout(resolve,Math.min(ms,1000)));
+              }
+              button.textContent='Confirm approval';
+            } catch(error){alert(error.message)} finally {button.disabled=false}
+            return;
+          }
+          const token = button.dataset.reviewToken;
+          if (pending.risk?.confirm && token) {
+            delete button.dataset.reviewToken;
+            button.textContent = 'Approve';
+          }
+          button.disabled = true;
+          try {
+            await actApproval(
+              button.dataset.approvalAction,
+              button.dataset.code,
+              button.dataset.remember || '',
+              button.dataset.duration || '',
+              token
+            );
+          } catch (error) {
+            alert(error.message);
+          } finally {
+            button.disabled = false;
+          }
         });
       });
     }
@@ -4233,7 +4269,7 @@ export const CLASSIC_HTML = `<!doctype html>
       if (!state.approvals || (key !== 'a' && key !== 'd')) return;
       const id = state.currentApprovalId || firstPendingApprovalId();
       const pending = findPendingApproval(id);
-      if (!pending?.code) return;
+      if (!pending?.code || (key === 'a' && pending.risk?.confirm)) return;
       actApproval(key === 'a' ? 'approve' : 'deny', pending.code).catch((error) => alert(error.message));
     });
 

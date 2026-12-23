@@ -747,6 +747,61 @@ describe('hookApiPlugin', () => {
 });
 
 describe('hookApiPlugin async mode', () => {
+  it('retires the exact retry when a model label disappears and then returns', async () => {
+    const hitlEngine = new HitlEngine(makeMockAuditLogger(), makeMockProvider(), 5000);
+    const app = Fastify({ logger: false });
+    await app.register(hookApiPlugin, {
+      allowlist: new AllowlistEngine({ 'claude-code': DEFAULT_AGENT }),
+      hitlEngine,
+      hitlBatcher: new HitlBatcher(0),
+      auditLogger: makeMockAuditLogger(),
+      getApprovalMode: () => 'async',
+      getAgent: () => ({
+        ...DEFAULT_AGENT,
+        risk_options: {
+          critical_delay_ms: 0,
+          classifier: {
+            tools: ['file/read'],
+            fields: [],
+            endpoint: 'http://localhost/v1/chat/completions',
+            model: 'fixture',
+          },
+        },
+      }),
+    });
+    let labels = ['financial'];
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ choices: [{ message: { content: JSON.stringify({ add_labels: labels }) } }] })
+    );
+    const call = async () =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/hook',
+          payload: { client: 'claude-code', tool: 'Read', input: {} },
+        })
+      ).json();
+    try {
+      expect(await call()).toMatchObject({
+        decision: 'deny',
+        reason: expect.stringContaining('pending'),
+      });
+      const [ticket] = hitlEngine.getPending();
+      hitlEngine.approve(ticket.id, hitlEngine.beginConfirmation(ticket.id)!);
+      labels = [];
+      expect(await call()).toMatchObject({ decision: 'allow' });
+      labels = ['financial'];
+      expect(await call()).toMatchObject({
+        decision: 'deny',
+        reason: expect.stringContaining('pending'),
+      });
+      expect(hitlEngine.listGrants()).toHaveLength(0);
+      hitlEngine.deny(hitlEngine.getPending()[0].id);
+    } finally {
+      vi.unstubAllGlobals();
+      await app.close();
+    }
+  });
   it('answers pending without the approval code, then allows the retry once approved', async () => {
     const hitlEngine = new HitlEngine(makeMockAuditLogger(), makeMockProvider(), 5000);
     const app = Fastify({ logger: false });

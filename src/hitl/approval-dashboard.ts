@@ -66,6 +66,11 @@ export class ApprovalDashboardRoutes {
       if (this.previews ? !this.previews.isPending(id) : !pending) {
         return reply.code(409).send({ error: 'Approval has resolved or is unavailable.' });
       }
+      if ((request.body as { confirm?: boolean } | undefined)?.confirm === true)
+        return (
+          this.approvalApi.beginConfirmation?.(id) ??
+          reply.code(409).send({ error: 'Confirmation unavailable' })
+        );
       const preview = this.previews
         ? await this.previews.readPending(id)
         : { status: 'unavailable' };

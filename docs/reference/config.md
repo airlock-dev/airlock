@@ -258,7 +258,7 @@ profiles:
 
 Profiles may extend other profiles. Profile inheritance is resolved once at
 config load, before agents consume profiles. Unknown profile references and
-profile cycles are fatal config errors. Profiles can also carry `arg_policy`,
+profile cycles are fatal config errors. Profiles can also carry [`risk` rules](../concepts/approvals-and-audit.md#risk-based-confirmation), `arg_policy`,
 `arg_scope`, `tool_catalog`, and `tool_overrides` entries that agents inherit
 alongside allow/ask/deny rules — so the profile that grants a provider's tools
 can also carry the notes or compact-catalog pins an agent needs to use them

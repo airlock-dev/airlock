@@ -174,6 +174,7 @@ export interface PlanCall {
 }
 
 export interface PendingApproval {
+  risk?: { level: string; confirm: boolean; reasons: string[]; delayMs: number };
   id: string;
   code: string;
   agentId: string;

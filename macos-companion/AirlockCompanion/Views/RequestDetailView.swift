@@ -11,6 +11,37 @@ struct RequestDetailView: View {
     var onPrev: (() -> Void)? = nil
     @Binding var argsScrollView: NSScrollView?
     var loadPreview: ((String) async throws -> ApprovalPreview)? = nil
+    var beginConfirmation: ((String) async throws -> ApprovalPreview)? = nil
+    @State private var confirmationToken: String?
+    @State private var confirming = false
+    @State private var secondsLeft = 0
+
+    private func startConfirmation(_ id: String) {
+        confirming = true
+        Task { @MainActor in
+            defer { confirming = false }
+            do {
+                guard let response = try await beginConfirmation?(id),
+                      let token = response.shareToken else { throw URLError(.badServerResponse) }
+                var remaining = response.delayMs ?? 0
+                while remaining > 0 {
+                    secondsLeft = (remaining + 999) / 1000
+                    try await Task.sleep(for: .milliseconds(min(remaining, 1000)))
+                    remaining -= 1000
+                }
+                secondsLeft = 0
+                confirmationToken = token
+            } catch {
+                previewError = "Could not start confirmation. Try again."
+            }
+        }
+    }
+
+    private func actionTitle(_ title: String) -> String {
+        if secondsLeft > 0 { return "Confirm in \(secondsLeft)s" }
+        return confirmationToken == nil ? title : "Confirm approval"
+    }
+
     @State private var preview: ApprovalPreview?
     @State private var previewLoading = false
     @State private var previewError: String?
@@ -188,15 +219,27 @@ struct RequestDetailView: View {
                 .padding(.trailing, 2)
             }
 
+            if let risk = request.risk {
+                Text(verbatim: risk.level.uppercased() + " RISK · " + risk.reasons.joined(separator: ", "))
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(risk.level == "critical" ? Color.red : Color.orange)
+            }
             ApproveRejectButtons(
-                onApprove: { onApprove(preview?.shareToken); onDismiss() },
+                onApprove: {
+                    if request.risk?.confirm == true && confirmationToken == nil {
+                        startConfirmation(request.id)
+                    } else {
+                        onApprove(confirmationToken ?? preview?.shareToken)
+                        onDismiss()
+                    }
+                },
                 onDeny:    { onDeny();    onDismiss() },
                 fontSize: 14,
                 verticalPadding: 9,
                 cornerRadius: 8,
-                approveEnabled: !request.isResultReview || preview?.shareToken != nil,
-                approveShortcut: request.isResultReview ? nil : "A",
-                approveLabel: request.approveLabel,
+                approveEnabled: !confirming && (!request.isResultReview || preview?.shareToken != nil),
+                approveShortcut: request.isResultReview || request.risk?.confirm == true ? nil : "A",
+                approveLabel: actionTitle(request.approveLabel),
                 denyLabel: request.isResultReview ? "Withhold" : "Deny",
                 grantOptions: request.escalated ? [] : request.grantOptions,
                 onApproveWithGrant: onApproveWithGrant.map { approve in

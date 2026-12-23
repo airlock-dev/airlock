@@ -6,8 +6,15 @@ struct ApprovalPreviewField: Decodable, Sendable {
     var primary: Bool? = nil
 }
 
+struct ApprovalRisk: Codable, Equatable, Sendable {
+    let level: String
+    let reasons: [String]
+    let confirm: Bool
+}
+
 struct ApprovalPreview: Decodable, Sendable {
     let status: String
+    var delayMs: Int? = nil
     var reviewToken: String? = nil
     var shareToken: String? { status == "ready" ? reviewToken : nil }
     var tool: String? = nil
@@ -110,6 +117,7 @@ struct ApprovalRequest: Codable, Identifiable, Equatable, Sendable {
     let expiresAt: Date?
     let resolvedAt: Date?
     var kind: String? = nil
+    var risk: ApprovalRisk? = nil
     var mode: String? = nil
     var tier: String? = nil
     var provider: String? = nil

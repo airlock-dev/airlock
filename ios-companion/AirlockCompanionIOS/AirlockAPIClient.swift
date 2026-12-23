@@ -83,12 +83,12 @@ struct AirlockAPIClient: Sendable {
         return response.approvals
     }
 
-    func approvalPreview(id: String) async throws -> ApprovalPreview {
+    func approvalPreview(id: String, confirm: Bool = false) async throws -> ApprovalPreview {
         do {
             return try await request(
                 path: "/mobile/approvals/\(id)/preview",
                 method: "POST",
-                body: Optional<EmptyBody>.none,
+                body: confirm ? ["confirm": true] : nil,
                 response: ApprovalPreview.self
             )
         } catch AirlockAPIError.unsupportedPreview {

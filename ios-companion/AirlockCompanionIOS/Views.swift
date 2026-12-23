@@ -68,7 +68,7 @@ struct QueueView: View {
             ApprovalRow(approval: approval, isPending: true)
         }
         .swipeActions(edge: .leading) {
-            if !approval.isResultReview {
+            if !approval.isResultReview && approval.risk?.confirm != true {
                 Button { viewModel.approve(approval) } label: {
                     Label(approval.approveLabel, systemImage: "checkmark")
                 }
@@ -271,6 +271,10 @@ struct QueueApprovalDetailView: View {
                     loadPreview: { id in
                         guard let client = viewModel.client else { throw URLError(.userAuthenticationRequired) }
                         return try await client.approvalPreview(id: id)
+                    },
+                    beginConfirmation: { id in
+                        guard let client = viewModel.client else { throw URLError(.userAuthenticationRequired) }
+                        return try await client.approvalPreview(id: id, confirm: true)
                     }
                 )
                 .id(approval.id)
@@ -763,6 +767,37 @@ struct ApprovalDetailView: View {
     var onApproveWithGrant: ((GrantOption, GrantDuration) -> Void)? = nil
     var onAfterResolve: () -> Void = {}
     var loadPreview: ((String) async throws -> ApprovalPreview)? = nil
+    var beginConfirmation: ((String) async throws -> ApprovalPreview)? = nil
+    @State private var confirmationToken: String?
+    @State private var confirming = false
+    @State private var secondsLeft = 0
+
+    private func startConfirmation(_ id: String) {
+        confirming = true
+        Task { @MainActor in
+            defer { confirming = false }
+            do {
+                guard let response = try await beginConfirmation?(id),
+                      let token = response.shareToken else { throw URLError(.badServerResponse) }
+                var remaining = response.delayMs ?? 0
+                while remaining > 0 {
+                    secondsLeft = (remaining + 999) / 1000
+                    try await Task.sleep(for: .milliseconds(min(remaining, 1000)))
+                    remaining -= 1000
+                }
+                secondsLeft = 0
+                confirmationToken = token
+            } catch {
+                previewError = "Could not start confirmation. Try again."
+            }
+        }
+    }
+
+    private func actionTitle(_ title: String) -> String {
+        if secondsLeft > 0 { return "Confirm in \(secondsLeft)s" }
+        return confirmationToken == nil ? title : "Confirm approval"
+    }
+
     @Environment(\.dismiss) private var dismiss
     @State private var actionFeedback: ApprovalActionFeedback?
     @State private var preview: ApprovalPreview?
@@ -910,6 +945,11 @@ struct ApprovalDetailView: View {
                             }
                         }
 
+                        if let risk = approval.risk {
+                            Text(verbatim: risk.level.uppercased() + " RISK · " + risk.reasons.joined(separator: ", "))
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(risk.level == "critical" ? Color.red : Color.orange)
+                        }
                         if let actionFeedback {
                             DecisionFeedbackBanner(feedback: actionFeedback)
                         }
@@ -918,14 +958,18 @@ struct ApprovalDetailView: View {
                             VStack(spacing: 12) {
                                 HStack {
                                     Button {
-                                        resolve(.approved) { onApprove(preview?.shareToken) }
+                                        if approval.risk?.confirm == true && confirmationToken == nil {
+                                            startConfirmation(approval.id)
+                                        } else {
+                                            resolve(.approved) { onApprove(confirmationToken ?? preview?.shareToken) }
+                                        }
                                     } label: {
-                                        Label(approval.approveLabel, systemImage: "checkmark")
+                                        Label(actionTitle(approval.approveLabel), systemImage: "checkmark")
                                             .frame(maxWidth: .infinity)
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .tint(.green)
-                                    .disabled(approval.isResultReview && preview?.shareToken == nil)
+                                    .disabled(confirming || (approval.isResultReview && preview?.shareToken == nil))
 
                                     Button(role: .destructive) {
                                         resolve(.denied, action: onDeny)

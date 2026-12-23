@@ -133,8 +133,12 @@ final class AirlockAPIClient: Sendable {
         return try JSONDecoder().decode(ApprovalListResponse.self, from: data).approvals
     }
 
-    func approvalPreview(id: String) async throws -> ApprovalPreview {
-        let request = try makePreviewRequest(id: id)
+    func approvalPreview(id: String, confirm: Bool = false) async throws -> ApprovalPreview {
+        var request = try makePreviewRequest(id: id)
+        if confirm {
+            request.httpBody = try JSONEncoder().encode(["confirm": true])
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         // Older gateways have no preview route.

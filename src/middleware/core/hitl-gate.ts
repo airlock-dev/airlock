@@ -10,6 +10,7 @@ import {
   type UploadFingerprintBinding,
 } from '../../uploads/resolve.js';
 import { providerIdForTool } from '../../util/tool-name.js';
+import { classifierFor, evaluateRisk } from '../../risk.js';
 
 const MAX_ESCALATION_REASON_LENGTH = 240;
 
@@ -116,12 +117,46 @@ export async function waitForDecision(ctx: ToolCallContext, ticket: HitlTicket) 
 
 export function hitlGateMiddleware(): Middleware {
   return async (ctx, next) => {
+    const registry = ctx.deps.registry;
+    const base = registry.resolveToolName?.(ctx.toolName, ctx.agentId) ?? ctx.toolName;
+    const risk = await evaluateRisk(
+      ctx.agentConfig,
+      [base, ctx.toolName],
+      ctx.args,
+      () => ctx.deps.hitlEngine.redact(ctx.args, [base, ctx.toolName], ctx.agentId),
+      ctx.agentConfig.risk_options?.annotations
+        ? registry.getAllTools().find((t) => t.name === base)?.annotations
+        : undefined,
+      ctx.meta.needsApproval === true
+    );
+    if (risk && (risk.level !== 'low' || risk.confirm)) {
+      ctx.meta.needsApproval = true;
+      ctx.meta.approvalReason = [
+        ctx.meta.approvalReason,
+        risk.level + ' risk: ' + risk.reasons.join(', '),
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    }
+    // A repeat classification can vary. Check the original decision before an allow
+    // or a broad grant can short-circuit a pending or recently denied call.
+    const { hitlEngine, hitlBatcher, auditLogger } = ctx.deps;
+    const classified = classifierFor(ctx.agentConfig, [base, ctx.toolName])
+      ? approvalSubjectFor(ctx)
+      : undefined;
+    if (classified) {
+      hitlEngine.grants.retireChangedRetries(ctx.agentId, classified.fingerprint, risk);
+      const existing = hitlEngine.findPendingCall(ctx.agentId, classified.fingerprint);
+      if (existing) return pendingResponse(ctx.toolName, existing);
+      if (hitlEngine.wasRecentlyDenied(ctx.agentId, classified.fingerprint))
+        return errorResponse('Request denied by operator. Do not retry this call.');
+    }
     if (!ctx.meta.needsApproval && (!ctx.meta.policyAsk || ctx.reviewTarget)) return next();
 
-    const { hitlEngine, hitlBatcher, auditLogger } = ctx.deps;
     const sandboxInfo = ctx.meta.sandbox_info as SandboxDisplayInfo | undefined;
     const airlockContext = ctx.meta.airlockContext as AirlockCallContext | undefined;
-    const subject = approvalSubjectFor(ctx);
+    const subject = classified ?? approvalSubjectFor(ctx);
+    if (risk) subject.risk = risk;
 
     const grant = hitlEngine.consumeGrant(subject);
     if (grant) {
