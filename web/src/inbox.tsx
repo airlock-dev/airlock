@@ -601,6 +601,8 @@ function Inspector({
       return;
     }
     const token = current?.token ?? reviewToken;
+    // Another device may have replaced this challenge. Never resubmit a stale token.
+    if (current) setChallenge(undefined);
     onDecide(request, 'approve', token ? { reviewToken: token } : undefined);
   }
   const reviewToken =
