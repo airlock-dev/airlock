@@ -57,8 +57,8 @@ export interface ApproveOutcome {
 
 export class GrantSpecError extends Error {}
 export class ResultReviewRequiredError extends Error {
-  constructor() {
-    super('Open this result in the approval details before sharing it.');
+  constructor(message = 'Open this result in the approval details before sharing it.') {
+    super(message);
   }
 }
 
@@ -80,6 +80,7 @@ interface PendingRequest {
   /** When the timeout timer fires; undefined when timeoutMs === 0 (no timeout). */
   expiresAt?: string;
   result: Promise<HitlResult>;
+  confirmation?: { token: string; readyAt: number };
   resolve: (result: HitlResult) => void;
   /** Operator-only, memory-only display of the held result. */
   reviewText?: string;
@@ -288,6 +289,15 @@ export class HitlEngine implements ApprovalApi {
     return this.toNotification(req, this.timeoutMs);
   }
 
+  beginConfirmation(id: string) {
+    const req = this.pending.get(id);
+    const risk = req?.subject?.risk;
+    if (!req || !risk?.confirm) return;
+    const token = generateId();
+    req.confirmation = { token, readyAt: Date.now() + risk.delayMs };
+    return { status: 'ready', reviewToken: token, delayMs: risk.delayMs };
+  }
+
   approve(id: string, options?: ApproveOptions): ApproveOutcome | undefined {
     const req = this.pending.get(id);
     if (!req) {
@@ -358,7 +368,11 @@ export class HitlEngine implements ApprovalApi {
     const skipped: string[] = [];
     for (const id of ids) {
       const req = this.pending.get(id);
-      if (!req || req.kind !== 'call' || (req.subject?.escalated && !opts.includeEscalated)) {
+      if (
+        !req ||
+        req.kind !== 'call' ||
+        (req.subject?.escalated && (req.subject.risk || !opts.includeEscalated))
+      ) {
         skipped.push(id);
         continue;
       }
@@ -428,6 +442,7 @@ export class HitlEngine implements ApprovalApi {
     mode: ApprovalMode;
     tier?: string;
     provider?: string;
+    risk?: import('../risk.js').Risk;
     escalated?: boolean;
     escalationReason?: string;
     plan?: PlanEntry[];
@@ -451,7 +466,12 @@ export class HitlEngine implements ApprovalApi {
         kind: r.kind,
         mode: r.mode,
         ...(r.subject
-          ? { tier: r.subject.tier, provider: r.subject.provider, escalated: r.subject.escalated }
+          ? {
+              risk: r.subject.risk,
+              tier: r.subject.tier,
+              provider: r.subject.provider,
+              escalated: r.subject.escalated,
+            }
           : {}),
         ...(r.escalationReason ? { escalationReason: r.escalationReason } : {}),
         ...(r.plan ? { plan: r.plan } : {}),
@@ -623,7 +643,16 @@ export class HitlEngine implements ApprovalApi {
   }
 
   private approveWithOptions(req: PendingRequest, options?: ApproveOptions): ApproveOutcome {
-    if (options?.reviewToken !== req.reviewToken || (req.kind === 'result' && !req.reviewToken)) {
+    if (req.subject?.risk?.confirm) {
+      const challenge = req.confirmation;
+      if (!challenge || options?.reviewToken !== challenge.token || Date.now() < challenge.readyAt)
+        throw new ResultReviewRequiredError(
+          'Open approval details and complete the risk confirmation first.'
+        );
+    } else if (
+      options?.reviewToken !== req.reviewToken ||
+      (req.kind === 'result' && !req.reviewToken)
+    ) {
       throw new ResultReviewRequiredError();
     }
     // Validate the grant before approving so a bad spec rejects the whole decision.
@@ -784,7 +813,12 @@ export class HitlEngine implements ApprovalApi {
       // exact same call goes through.
       this.grants.create({
         agentId: req.agentId,
-        scope: { kind: 'call', tool: req.subject.tool, fingerprint: req.subject.fingerprint },
+        scope: {
+          kind: 'call',
+          tool: req.subject.tool,
+          fingerprint: req.subject.fingerprint,
+          ...(req.subject.risk ? { risk: JSON.stringify(req.subject.risk) } : {}),
+        },
         source: 'async',
         approvalId: req.id,
         label: `retry of ${req.subject.tool}`,
@@ -820,7 +854,7 @@ export class HitlEngine implements ApprovalApi {
   private denyRequest(req: PendingRequest, reason?: string): void {
     this.finish(req, 'denied', reason);
     log.info({ id: req.id, code: req.code, reason }, 'HITL denied');
-    if (req.mode === 'async' && req.subject) {
+    if ((req.mode === 'async' || req.subject?.risk) && req.subject) {
       const now = Date.now();
       for (const [key, expiry] of this.recentDenials) {
         if (expiry <= now) this.recentDenials.delete(key);
@@ -873,6 +907,7 @@ export class HitlEngine implements ApprovalApi {
       mode: req.mode,
       ...(req.subject
         ? {
+            risk: req.subject.risk,
             tier: req.subject.tier,
             provider: req.subject.provider,
             escalated: req.subject.escalated,

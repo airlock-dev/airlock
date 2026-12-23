@@ -70,6 +70,7 @@ export function formatNotification(req: HitlNotification): string {
     ``,
     `Agent: ${req.agentId}`,
     `Tool:  ${req.tool}`,
+    req.risk ? `${req.risk.level.toUpperCase()} RISK · ${req.risk.reasons.join(', ')}` : undefined,
     req.escalated
       ? req.escalationReason
         ? `⚠️ Flagged by a security check: ${req.escalationReason}`
@@ -80,7 +81,9 @@ export function formatNotification(req: HitlNotification): string {
     argLines,
     sandboxLines,
     ``,
-    `approve ${req.code} / deny ${req.code}`,
+    req.risk?.confirm
+      ? `Confirm in the dashboard or companion / deny ${req.code}`
+      : `approve ${req.code} / deny ${req.code}`,
     grantHint(req),
     timeoutMin > 0 ? `Expires: ${timeoutMin}m` : undefined,
   ]

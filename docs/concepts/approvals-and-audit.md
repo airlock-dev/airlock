@@ -162,6 +162,114 @@ agents:
         tier: read
 ```
 
+### Risk-based confirmation
+
+Risk rules are optional. They apply to tool calls through the approval gate and normalized
+`/hook` calls. They can require review of an otherwise allowed call. They never authorize a
+denied call. The safety tier above still controls tier grants.
+
+```yaml
+profiles:
+  payments:
+    ask: [bank/transfer]
+    risk:
+      - tools: [bank/transfer]
+        labels: [financial, irreversible]
+      - tools: [bank/transfer]
+        when: { field: amount, at_least: 1000 }
+        level: critical
+        delay_ms: 5000
+
+agents:
+  assistant:
+    extends: [payments]
+    allow: [mail/send, db/run]
+    risk:
+      - tools: [mail/send]
+        labels: [external]
+      - tools: [mail/send]
+        when: { field: to, outside: [me@example.org] }
+        labels: [new_recipient]
+      - tools: [db/run]
+        when: { field: environment, equals: production }
+        labels: [production]
+    risk_options:
+      annotations: true
+      critical_delay_ms: 3000
+      levels: { external: medium, new_recipient: high }
+      combinations:
+        - all: [production, destructive]
+          level: critical
+```
+
+All matching rules contribute, including those from inherited profiles and the underlying
+tool of an alias. Use exact tool names or trailing wildcards such as `bank/*`. The highest
+level and longest applicable delay win. Set an explicit `level` on a profile rule to guarantee
+a floor independent of the agent's label mapping.
+
+| Level    | Approval behavior                                            |
+| -------- | ------------------------------------------------------------ |
+| low      | Keep the current access decision.                            |
+| medium   | Require an individual approval, even with an existing grant. |
+| high     | Require a second action to confirm the exact request.        |
+| critical | Also wait three seconds by default after the first action.   |
+
+![A critical transfer showing the policy and model labels](/images/risk-approvals/review.png)
+
+The [confirmation countdown](/images/risk-approvals/countdown.png) starts on the first click.
+On [narrow screens](/images/risk-approvals/narrow.png) denial stays available during the delay.
+
+A positive rule delay requires confirmation at any level. Delays range from 0 to 60000 ms.
+Deny always works immediately. Medium and higher calls cannot be approved by a batch,
+remembered permission, plan or reusable grant. An approved async call gets one retry for the
+same arguments and risk assessment. A changed assessment may need another approval.
+
+`when` checks one top-level field. `equals` uses exact scalar equality. `outside` matches
+unless every recipient is an exact member of the list. Missing, empty or malformed recipient
+lists trigger review. `at_least` compares numbers in the tool's own units and matches missing
+or nonnumeric values conservatively. Do not mix currencies or assume the tool uses dollars.
+
+Default labels are `financial` (critical), `public`, `destructive`, `privileged`, `production`,
+`irreversible`, `new_recipient` (high), and `external`, `sensitive`, `open_world` (medium).
+With `annotations: true`, explicit MCP open-world and destructive hints add the corresponding
+labels. Missing hints add nothing. Under a risk policy an existing security escalation also
+sets a high floor. Reasons and their sources travel with the approval and its stored metadata.
+
+Use Command Center or the iOS or macOS companion for two-step requests. A plain chat reply
+or notification cannot confirm them. Authenticated API clients start with
+`POST /hitl/confirm/:id`, wait the returned `delayMs`, then send the returned `reviewToken`
+in the JSON body of `POST /hitl/approve/:id`. Starting again replaces the previous token.
+The server checks the delay. Tokens are held in memory and disappear on restart.
+
+#### Optional model labels
+
+Add this under an agent's `risk_options` only after evaluating a trusted Chat Completions
+endpoint. No model is enabled by default.
+
+```yaml
+classifier:
+  endpoint: https://inference.example.org/v1/chat/completions
+  model: evaluated-model-id
+  tools: [bank/transfer, mail/send]
+  fields: [amount, currency, visibility]
+  timeout_ms: 15000
+  api_key_env: AIRLOCK_RISK_API_KEY
+```
+
+The endpoint receives the tool name and only listed scalar fields after approval redaction.
+Choose fields that may be disclosed to that endpoint. HTTPS is required except on loopback.
+Omit `api_key_env` for a local endpoint without authentication. The model may only add known
+labels. An invalid reply, unavailable endpoint, missing configured key or oversized request
+raises risk to at least high. A valid empty label list adds nothing. Keep mandatory protections
+in rules even when the classifier performs well.
+
+For a synthetic evaluation, run `npx tsx scripts/eval-risk.ts MODEL --requests` to produce the
+array of Chat Completions requests. Run each once in order on the evaluation host. Pipe one
+JSON line per request with `content` (assistant text) and `ms` (elapsed milliseconds) into
+`npx tsx scripts/eval-risk.ts MODEL`. The report counts required labels recovered, negative
+cases with any label, and invalid replies. Check transport errors separately before comparing
+models. This small fixture is a smoke test, not a production accuracy estimate.
+
 ### Plans: the agent asks for everything up front
 
 Agents with at least one `ask` rule automatically get `airlock_request_approval`. When an agent

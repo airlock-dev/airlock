@@ -79,6 +79,7 @@ export async function runStdioMode(
   const approvalForwarder: ApprovalApi = {
     approve: (id, options) => hitlEngine.approve(id, options),
     deny: (id, reason) => hitlEngine.deny(id, reason),
+    beginConfirmation: (id) => hitlEngine.beginConfirmation(id),
     approveByCode: (code, options) => hitlEngine.approveByCode(code, options),
     denyByCode: (code, reason) => hitlEngine.denyByCode(code, reason),
     listGrants: (filterAgentId) => hitlEngine.listGrants(filterAgentId),

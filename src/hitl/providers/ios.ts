@@ -256,6 +256,7 @@ function approvalContext(request: HitlNotification): ApnsApprovalContext {
         ? { expiresAt: new Date(Date.now() + request.timeoutMs).toISOString() }
         : {}),
     ...(request.kind ? { kind: request.kind } : {}),
+    ...(request.risk ? { risk: request.risk } : {}),
     ...(request.tier ? { tier: request.tier } : {}),
     ...(request.provider ? { provider: request.provider } : {}),
     ...(request.escalated ? { escalated: true } : {}),

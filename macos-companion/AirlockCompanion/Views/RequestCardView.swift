@@ -159,7 +159,7 @@ struct RequestCardView: View {
 
             // Action buttons
             ApproveRejectButtons(
-                onApprove: request.isResultReview ? nil : { acted = true; onApprove() },
+                onApprove: request.isResultReview || request.risk?.confirm == true ? nil : { acted = true; onApprove() },
                 onDeny:    { acted = true; onDeny() },
                 approveLabel: request.approveLabel,
                 denyLabel: request.isResultReview ? "Withhold" : "Deny",

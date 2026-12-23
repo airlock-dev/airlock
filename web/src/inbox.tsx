@@ -208,7 +208,13 @@ function rowSubject(p: PendingApproval) {
 }
 
 function rowLine(p: PendingApproval) {
-  const flag = p.escalated ? 'Flagged' : p.tier === 'destructive' ? 'Destructive' : null;
+  const flag = p.risk
+    ? p.risk.level + ' risk'
+    : p.escalated
+      ? 'Flagged'
+      : p.tier === 'destructive'
+        ? 'Destructive'
+        : null;
   let rest: string;
   if (p.kind === 'result') {
     rest = `Review result for ${p.agentId}`;
@@ -304,7 +310,7 @@ export function Inbox() {
       } else if (e.key === 'Escape' && mobileOpen) {
         setMobileOpen(false);
       } else if (canDecide && selected && busyId !== selected.id) {
-        if (e.key === 'a' && selected.kind !== 'result') {
+        if (e.key === 'a' && selected.kind !== 'result' && !selected.risk?.confirm) {
           e.preventDefault();
           void run(selected, 'approve');
         } else if (e.key === 'd') {
@@ -448,7 +454,7 @@ export function Inbox() {
               <Kbd>J</Kbd>
               <Kbd>K</Kbd> move
             </span>
-            {selected?.kind !== 'result' && (
+            {selected?.kind !== 'result' && !selected?.risk?.confirm && (
               <span>
                 <Kbd>A</Kbd> approve
               </span>
@@ -564,6 +570,39 @@ function Inspector({
     };
   }, [request.id, request.kind, question, plan, canDecide]);
 
+  const [challenge, setChallenge] = useState<{ id: string; token: string; ready: number }>();
+  const [starting, setStarting] = useState(false);
+  const current = challenge?.id === request.id ? challenge : undefined;
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!current || !seconds) return;
+    const timer = setTimeout(
+      () => setSeconds(Math.max(0, Math.ceil((current.ready - Date.now()) / 1000))),
+      Math.max(1, current.ready - Date.now() - (seconds - 1) * 1000)
+    );
+    return () => clearTimeout(timer);
+  }, [current, seconds]);
+  async function approve() {
+    if (request.risk?.confirm && !current) {
+      setStarting(true);
+      try {
+        const result = await api.beginConfirmation(request.id);
+        setSeconds(Math.ceil(result.delayMs / 1000));
+        setChallenge({
+          id: request.id,
+          token: result.reviewToken,
+          ready: Date.now() + result.delayMs,
+        });
+      } catch {
+        setPreviewError('Could not start confirmation. Refresh and try again.');
+      } finally {
+        setStarting(false);
+      }
+      return;
+    }
+    const token = current?.token ?? reviewToken;
+    onDecide(request, 'approve', token ? { reviewToken: token } : undefined);
+  }
   const reviewToken =
     preview?.status === 'ready' && typeof preview.reviewToken === 'string'
       ? preview.reviewToken
@@ -639,7 +678,22 @@ function Inspector({
         </header>
 
         <div class="inspector-body">
-          {request.escalated && (
+          {request.risk && (
+            <section class={'risk-panel ' + request.risk.level}>
+              <strong>{request.risk.level.toUpperCase()} RISK</strong>
+              {request.risk.reasons.map((reason) => (
+                <div key={reason}>{reason}</div>
+              ))}
+              {request.risk.confirm && (
+                <div>
+                  {current
+                    ? 'Check the target and arguments before confirming.'
+                    : 'Requires a second confirmation.'}
+                </div>
+              )}
+            </section>
+          )}
+          {request.escalated && !request.risk && (
             <Notice tone="error">
               Flagged by a detector or command policy. Scoped and permanent grants are off for this
               call; check the exact arguments before approving once.
@@ -730,13 +784,15 @@ function Inspector({
               <Button
                 variant="primary"
                 busy={busy}
-                disabled={request.kind === 'result' && !reviewToken}
-                onClick={() =>
-                  onDecide(request, 'approve', reviewToken ? { reviewToken } : undefined)
-                }
+                disabled={starting || seconds > 0 || (request.kind === 'result' && !reviewToken)}
+                onClick={() => void approve()}
               >
-                {approveLabel(request)}
-                {request.kind !== 'result' && <Kbd>A</Kbd>}
+                {current
+                  ? seconds
+                    ? `Confirm in ${seconds}s`
+                    : 'Confirm approval'
+                  : approveLabel(request)}
+                {request.kind !== 'result' && !request.risk?.confirm && <Kbd>A</Kbd>}
               </Button>
               {menuItems.length > 0 && (
                 <Menu

@@ -132,11 +132,19 @@ export class MacosHitlProvider implements HitlProvider {
       req.context?.note ? `Request note:   ${req.context.note}` : undefined,
     ].filter((line): line is string => Boolean(line));
     const lines = [`Tool:  ${tool}`, `Agent: ${req.agentId}`, ...contextLines, '', ...argLines];
-    const review = req.kind === 'result';
-    if (review) lines.push('', 'Open the dashboard or companion to review and share this result.');
+    const review = req.kind === 'result' || req.risk?.confirm;
+    if (req.risk)
+      lines.unshift(req.risk.level.toUpperCase() + ' RISK · ' + req.risk.reasons.join(', '));
+    if (req.risk?.confirm) lines.push('Confirm in the dashboard or companion.');
+    else if (review)
+      lines.push('', 'Open the dashboard or companion to review and share this result.');
     const escaped = escapeAppleScript(lines.join('\n'));
     const title = escapeAppleScript(
-      review ? `Share the result of ${tool} with ${req.agentId}?` : `Airlock — ${tool}`
+      req.risk?.confirm
+        ? 'Review required'
+        : review
+          ? `Share the result of ${tool} with ${req.agentId}?`
+          : `Airlock — ${tool}`
     );
 
     // Build AppleScript: play a sound, then show the dialog.

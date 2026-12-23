@@ -1,6 +1,7 @@
 import { homedir } from 'os';
 import { isAbsolute } from 'path';
 import { z } from 'zod';
+import { riskRules, riskOptions } from '../risk.js';
 
 // Env var substitution helper
 let resolveEnvVars = true;
@@ -852,6 +853,7 @@ export const AgentConfig = z
     deny: z.array(z.string()).default([]),
     events: AgentEventsConfig.optional(),
     tool_catalog: ToolCatalogConfig.optional(),
+    risk: riskRules.optional(),
     tool_overrides: ToolOverrides,
     arg_policy: ToolArgPolicyConfig.optional(),
     arg_scope: ArgScopeConfig.optional(),
@@ -869,6 +871,7 @@ export const AgentConfig = z
     limits: LimitsConfig.optional(),
     // Overrides `approvals.mode` for this agent. `async` returns "approval pending" immediately
     // instead of holding the tool call open, for clients that time out long calls.
+    risk_options: riskOptions.optional(),
     approval_mode: z.enum(['sync', 'async']).optional(),
   })
   .strict();
@@ -884,6 +887,7 @@ export const ProfileConfig = z
     tool_catalog: ToolCatalogConfig.optional(),
     // Composes through `extends` alongside the permission lists, so a profile that grants a
     // provider's tools can also carry the notes an agent needs to use them correctly.
+    risk: riskRules.optional(),
     tool_overrides: ToolOverrides,
     arg_policy: ToolArgPolicyConfig.optional(),
     arg_scope: ArgScopeConfig.optional(),

@@ -33,7 +33,7 @@ export function tierCovers(grantTier: ToolTier, toolTier: ToolTier): boolean {
 /** What a grant covers. */
 export type GrantScope =
   /** One exact call: tool + canonical args fingerprint. Created by plans and async approvals. */
-  | { kind: 'call'; tool: string; fingerprint: string }
+  | { kind: 'call'; tool: string; fingerprint: string; risk?: string }
   /** Any call to one tool. */
   | { kind: 'tool'; tool: string }
   /** Any tool at or below a safety tier, optionally limited to one provider. */
@@ -70,6 +70,7 @@ export interface ApprovalSubject {
   provider: string;
   tier: ToolTier;
   sessionId?: string;
+  risk?: import('../risk.js').Risk;
   /**
    * True when something other than the allowlist demanded approval (a detector, command policy,
    * exec policy). Broad grants never cover escalated calls; only an exact `call` grant does,
@@ -311,6 +312,12 @@ export class GrantStore {
 
     const scope = grant.scope;
     if (scope.kind === 'call') {
+      if (
+        subject.risk &&
+        subject.escalated &&
+        (grant.source !== 'async' || scope.risk !== JSON.stringify(subject.risk))
+      )
+        return false;
       if (subject.detectorEscalated && grant.source === 'plan') return false;
       return scope.tool === subject.tool && scope.fingerprint === subject.fingerprint;
     }

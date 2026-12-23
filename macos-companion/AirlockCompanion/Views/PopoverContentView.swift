@@ -80,7 +80,8 @@ struct PopoverContentView: View {
                         { navigate(to: prev) }
                     },
                     argsScrollView: $detailArgsScrollView,
-                    loadPreview: { try await viewModel.approvalPreview(id: $0) }
+                    loadPreview: { try await viewModel.approvalPreview(id: $0) },
+                    beginConfirmation: { try await viewModel.approvalPreview(id: $0, confirm: true) }
                 )
                 .id(request.id)
             } else {
@@ -132,7 +133,7 @@ struct PopoverContentView: View {
 
             if let request = detailRequest {
                 if !shift {
-                    if key == "a" && !request.isResultReview                { viewModel.approve(id: request.id); detailRequest = nil }
+                    if key == "a" && !request.isResultReview && request.risk?.confirm != true                { viewModel.approve(id: request.id); detailRequest = nil }
                     else if key == "d"                                     { viewModel.deny(id: request.id);    detailRequest = nil }
                     else if press.key == .escape || key == "h" || press.key == .leftArrow  { detailRequest = nil }
                     else if key == "j" || press.key == .downArrow          { scrollDetail(80) }

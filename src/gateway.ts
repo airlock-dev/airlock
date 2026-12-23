@@ -112,6 +112,7 @@ export class Gateway {
     const approvalForwarder: ApprovalApi = {
       approve: (id, options) => this.hitlEngine.approve(id, options),
       deny: (id, reason) => this.hitlEngine.deny(id, reason),
+      beginConfirmation: (id) => this.hitlEngine.beginConfirmation(id),
       approveByCode: (code, options) => this.hitlEngine.approveByCode(code, options),
       denyByCode: (code, reason) => this.hitlEngine.denyByCode(code, reason),
       listGrants: (agentId) => this.hitlEngine.listGrants(agentId),
@@ -382,6 +383,7 @@ export class Gateway {
         hitlBatcher: this.hitlBatcher,
         auditLogger: this.auditLogger,
         getApprovalMode: (agentId) => this.config.agents[agentId]?.approval_mode,
+        getAgent: (id) => this.config.agents[id],
         getToolTier: (agentId, tool) => this.registry.toolTier(agentId, tool),
         getRequestSecurity,
       });

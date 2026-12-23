@@ -3230,3 +3230,21 @@ details.disclosure[open] > summary svg {
     animation-duration: 0.01ms !important;
   }
 }
+
+.risk-panel {
+  border-inline-start: 3px solid currentColor;
+  padding: 10px 14px;
+  color: var(--ink-2);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.risk-panel.medium {
+  color: light-dark(#805300, #ffd36a);
+}
+.risk-panel.high {
+  color: light-dark(#aa4500, #ffaa62);
+}
+.risk-panel.critical {
+  color: var(--deny-ink);
+}

@@ -22,6 +22,7 @@ export interface HitlNotification {
   kind?: 'call' | 'plan' | 'question' | 'result';
   /** sync = caller waits for decision; async = caller got immediate pending response and retries. */
   mode?: 'sync' | 'async';
+  risk?: import('../../risk.js').Risk;
   tier?: ToolTier;
   provider?: string;
   /** Flagged by a detector or command policy: excluded from approve-all and grants. */
@@ -56,6 +57,9 @@ export interface HitlProvider {
 }
 
 export interface ApprovalApi {
+  beginConfirmation?(
+    id: string
+  ): { status: string; reviewToken: string; delayMs: number } | undefined;
   approve(id: string, options?: ApproveOptions): void;
   deny(id: string, reason?: string): void;
   approveByCode(code: string, options?: ApproveOptions): void;

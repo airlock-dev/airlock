@@ -9,6 +9,8 @@ import { childLogger } from '../util/logger.js';
 import { providerIdForTool } from '../util/tool-name.js';
 import { checkRequestSecurity, type RequestSecurityOptions } from '../security/request.js';
 
+import { evaluateRisk } from '../risk.js';
+import type { AgentConfig } from '../config/schema.js';
 const log = childLogger('hook-api');
 
 export interface HookApiOpts {
@@ -17,6 +19,7 @@ export interface HookApiOpts {
   hitlBatcher: HitlBatcher;
   auditLogger: AuditLogger;
   /** Per-agent approval mode override (falls back to the engine default). */
+  getAgent?: (id: string) => AgentConfig | undefined;
   getApprovalMode?: (agentId: string) => ApprovalMode | undefined;
   /** Safety tier for tier-scoped grants. Unknown tools are treated as destructive. */
   getToolTier?: (agentId: string, tool: string) => ToolTier;
@@ -62,7 +65,31 @@ export async function hookApiPlugin(app: FastifyInstance, opts: HookApiOpts): Pr
       'Hook evaluation request'
     );
 
-    const decision = allowlist.evaluate(agentId, normalized.name);
+    let decision = allowlist.evaluate(agentId, normalized.name);
+    const policy: Partial<AgentConfig> = opts.getAgent?.(agentId) ?? {};
+    const fingerprint = fingerprintCall(normalized.name, input);
+    const risk =
+      decision === 'deny'
+        ? undefined
+        : await evaluateRisk(policy, [normalized.name], input, () =>
+            hitlEngine.redact(input, normalized.name, agentId)
+          );
+    if (decision !== 'deny' && policy.risk_options?.classifier) {
+      if (hitlEngine.wasRecentlyDenied(agentId, fingerprint))
+        return reply.send({
+          decision: 'deny',
+          tool: normalized.name,
+          reason: 'Denied by operator',
+        });
+      if (hitlEngine.findPendingCall(agentId, fingerprint))
+        return reply.send({
+          decision: 'deny',
+          tool: normalized.name,
+          reason: 'Approval pending in Airlock.',
+        });
+    }
+    const escalated = !!risk && (risk.level !== 'low' || risk.confirm);
+    if (escalated) decision = 'ask';
 
     // Log to audit
     auditLogger.log({
@@ -88,11 +115,12 @@ export async function hookApiPlugin(app: FastifyInstance, opts: HookApiOpts): Pr
     const subject: ApprovalSubject = {
       agentId,
       tool: normalized.name,
-      fingerprint: fingerprintCall(normalized.name, input),
+      fingerprint,
       provider: providerIdForTool(normalized.name),
       tier: opts.getToolTier?.(agentId, normalized.name) ?? 'destructive',
       ...(session_id ? { sessionId: session_id } : {}),
-      escalated: false,
+      escalated,
+      risk,
     };
     const grant = hitlEngine.consumeGrant(subject);
     if (grant) {
