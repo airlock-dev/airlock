@@ -10,7 +10,7 @@ import {
   type UploadFingerprintBinding,
 } from '../../uploads/resolve.js';
 import { providerIdForTool } from '../../util/tool-name.js';
-import { evaluateRisk } from '../../risk.js';
+import { classifierFor, evaluateRisk } from '../../risk.js';
 
 const MAX_ESCALATION_REASON_LENGTH = 240;
 
@@ -141,10 +141,11 @@ export function hitlGateMiddleware(): Middleware {
     // A repeat classification can vary. Check the original decision before an allow
     // or a broad grant can short-circuit a pending or recently denied call.
     const { hitlEngine, hitlBatcher, auditLogger } = ctx.deps;
-    const classified = ctx.agentConfig.risk_options?.classifier
+    const classified = classifierFor(ctx.agentConfig, [base, ctx.toolName])
       ? approvalSubjectFor(ctx)
       : undefined;
     if (classified) {
+      hitlEngine.grants.retireChangedRetries(ctx.agentId, classified.fingerprint, risk);
       const existing = hitlEngine.findPendingCall(ctx.agentId, classified.fingerprint);
       if (existing) return pendingResponse(ctx.toolName, existing);
       if (hitlEngine.wasRecentlyDenied(ctx.agentId, classified.fingerprint))

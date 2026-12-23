@@ -9,7 +9,7 @@ import { childLogger } from '../util/logger.js';
 import { providerIdForTool } from '../util/tool-name.js';
 import { checkRequestSecurity, type RequestSecurityOptions } from '../security/request.js';
 
-import { evaluateRisk } from '../risk.js';
+import { classifierFor, evaluateRisk } from '../risk.js';
 import type { AgentConfig } from '../config/schema.js';
 const log = childLogger('hook-api');
 
@@ -74,7 +74,8 @@ export async function hookApiPlugin(app: FastifyInstance, opts: HookApiOpts): Pr
         : await evaluateRisk(policy, [normalized.name], input, () =>
             hitlEngine.redact(input, normalized.name, agentId)
           );
-    if (decision !== 'deny' && policy.risk_options?.classifier) {
+    if (decision !== 'deny' && classifierFor(policy, [normalized.name])) {
+      hitlEngine.grants.retireChangedRetries(agentId, fingerprint, risk);
       if (hitlEngine.wasRecentlyDenied(agentId, fingerprint))
         return reply.send({
           decision: 'deny',

@@ -83,6 +83,13 @@ export interface Risk {
   delayMs: number;
   confirm: boolean;
 }
+export function classifierFor(policy: Policy, tools: string[]) {
+  const model = policy.risk_options?.classifier;
+  return model?.tools.some((pattern) => tools.some((tool) => matches(pattern, tool)))
+    ? model
+    : undefined;
+}
+
 export async function evaluateRisk(
   policy: Policy,
   tools: string[],
@@ -132,8 +139,8 @@ export async function evaluateRisk(
     for (const label of rule.labels ?? []) add(label, source);
     delayMs = Math.max(delayMs, rule.delay_ms ?? 0);
   }
-  const model = opts?.classifier;
-  if (model && applies(model.tools)) {
+  const model = classifierFor(policy, tools);
+  if (model) {
     try {
       const fields = Object.fromEntries(
         Object.entries(redact()).filter(

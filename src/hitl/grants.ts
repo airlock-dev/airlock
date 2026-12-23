@@ -242,6 +242,24 @@ export class GrantStore {
     return true;
   }
 
+  // An allowed retry can skip consume() altogether. Retire a superseded decision
+  // before dispatch so restoring the earlier labels cannot spend it a second time.
+  retireChangedRetries(agentId: string, fingerprint: string, risk: ApprovalSubject['risk']): void {
+    // Another gateway process may have approved this exact call since our last lookup.
+    if (this.persistence?.getActiveGrants) this.load();
+    const assessment = JSON.stringify(risk);
+    for (const grant of this.list(agentId)) {
+      const scope = grant.scope;
+      if (
+        grant.source === 'async' &&
+        scope.kind === 'call' &&
+        scope.fingerprint === fingerprint &&
+        scope.risk !== assessment
+      )
+        this.revoke(grant.id);
+    }
+  }
+
   /** Find the best grant covering a subject without consuming it. */
   find(subject: ApprovalSubject, onlyIds?: Set<string>): Grant | undefined {
     this.prune();

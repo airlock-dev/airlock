@@ -480,40 +480,53 @@ describe('hitl gate with grants and async mode', () => {
     };
   }
 
-  it('keeps an identical retry pending or denied when the model drops a label', async () => {
-    const engine = new HitlEngine(makeAuditLogger(), makeProvider(), 0);
-    const next = vi.fn();
-    const run = async (labels: string[]) => {
-      const ctx = makeCtx(engine, {
-        approval_mode: 'async',
-        risk_options: {
-          classifier: {
-            tools: ['gmail/*'],
-            fields: [],
-            endpoint: 'http://localhost/v1/chat/completions',
-            model: 'fixture',
+  it.each(['pending', 'denied', 'approved'])(
+    'handles retry state %s when the model drops a label',
+    async (state) => {
+      const engine = new HitlEngine(makeAuditLogger(), makeProvider(), 0);
+      const next = vi.fn();
+      const run = async (labels: string[]) => {
+        const ctx = makeCtx(engine, {
+          approval_mode: 'async',
+          risk_options: {
+            critical_delay_ms: 0,
+            classifier: {
+              tools: ['gmail/*'],
+              fields: [],
+              endpoint: 'http://localhost/v1/chat/completions',
+              model: 'fixture',
+            },
           },
-        },
-      });
-      ctx.meta.policyAsk = false;
-      vi.stubGlobal('fetch', async () =>
-        Response.json({
-          choices: [{ message: { content: JSON.stringify({ add_labels: labels }) } }],
-        })
-      );
-      try {
-        return await hitlGateMiddleware()(ctx, next);
-      } finally {
-        vi.unstubAllGlobals();
+        });
+        ctx.meta.policyAsk = false;
+        vi.stubGlobal('fetch', async () =>
+          Response.json({
+            choices: [{ message: { content: JSON.stringify({ add_labels: labels }) } }],
+          })
+        );
+        try {
+          return await hitlGateMiddleware()(ctx, next);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      };
+      await run(['financial']);
+      const [ticket] = engine.getPending();
+      if (state === 'approved') {
+        engine.approve(ticket.id, engine.beginConfirmation(ticket.id)!);
+        await run([]);
+        expect((await run(['financial'])).text).toContain('Approval pending');
+        expect(next).toHaveBeenCalledTimes(1);
+        expect(engine.listGrants()).toHaveLength(0);
+        engine.deny(engine.getPending()[0].id);
+        return;
       }
-    };
-    await run(['financial']);
-    const [ticket] = engine.getPending();
-    expect((await run([])).text).toContain(ticket.id);
-    engine.deny(ticket.id);
-    expect((await run([])).text).toContain('denied');
-    expect(next).not.toHaveBeenCalled();
-  });
+      if (state === 'denied') engine.deny(ticket.id);
+      expect((await run([])).text).toContain(state === 'pending' ? ticket.id : 'denied');
+      if (state === 'pending') engine.deny(ticket.id);
+      expect(next).not.toHaveBeenCalled();
+    }
+  );
 
   it('raises an allowed call to individual review even with an operator grant', async () => {
     const engine = new HitlEngine(makeAuditLogger(), makeProvider(), 0);
@@ -936,6 +949,26 @@ describe('review regressions', () => {
 
       expect(b.revoke(broad.id)).toBe(true);
       expect(a.consume(s)).toBeUndefined();
+    });
+
+    it('retires only changed async retries across shared stores', () => {
+      const a = new GrantStore(loggerA);
+      const b = new GrantStore(loggerB);
+      b.load();
+      const s = subject();
+      const scope = {
+        kind: 'call' as const,
+        tool: s.tool,
+        fingerprint: s.fingerprint,
+        risk: 'previous',
+      };
+      const retry = a.create({ agentId: s.agentId, scope, source: 'async', usesRemaining: 1 });
+      const other = a.create({ agentId: 'other', scope, source: 'async', usesRemaining: 1 });
+      const plan = a.create({ agentId: s.agentId, scope, source: 'plan', usesRemaining: 1 });
+      b.retireChangedRetries(s.agentId, s.fingerprint, undefined);
+      expect(a.isGrantActive(retry.id)).toBe(false);
+      expect(a.isGrantActive(other.id)).toBe(true);
+      expect(a.isGrantActive(plan.id)).toBe(true);
     });
 
     it('picks up grants created by another process', () => {

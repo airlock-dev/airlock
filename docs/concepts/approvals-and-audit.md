@@ -222,7 +222,7 @@ On [narrow screens](/images/risk-approvals/narrow.png) denial stays available du
 A positive rule delay requires confirmation at any level. Delays range from 0 to 60000 ms.
 Deny always works immediately. Medium and higher calls cannot be approved by a batch,
 remembered permission, plan or reusable grant. An approved async call gets one retry for the
-same arguments and risk assessment. A changed assessment may need another approval.
+same arguments and risk assessment. A changed assessment retires the previous retry grant, even when the new call can run without approval.
 
 `when` checks one top-level field. `equals` uses exact scalar equality. `outside` matches
 unless every recipient is an exact member of the list. Missing, empty or malformed recipient
