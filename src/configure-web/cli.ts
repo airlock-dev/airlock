@@ -3287,13 +3287,25 @@ export const CLASSIC_HTML = `<!doctype html>
             } catch(error){alert(error.message)} finally {button.disabled=false}
             return;
           }
-          actApproval(
-            button.dataset.approvalAction,
-            button.dataset.code,
-            button.dataset.remember || '',
-            button.dataset.duration || '',
-            button.dataset.reviewToken
-          ).catch((error) => alert(error.message));
+          const token = button.dataset.reviewToken;
+          if (pending.risk?.confirm && token) {
+            delete button.dataset.reviewToken;
+            button.textContent = 'Approve';
+          }
+          button.disabled = true;
+          try {
+            await actApproval(
+              button.dataset.approvalAction,
+              button.dataset.code,
+              button.dataset.remember || '',
+              button.dataset.duration || '',
+              token
+            );
+          } catch (error) {
+            alert(error.message);
+          } finally {
+            button.disabled = false;
+          }
         });
       });
     }
@@ -4257,7 +4269,7 @@ export const CLASSIC_HTML = `<!doctype html>
       if (!state.approvals || (key !== 'a' && key !== 'd')) return;
       const id = state.currentApprovalId || firstPendingApprovalId();
       const pending = findPendingApproval(id);
-      if (!pending?.code) return;
+      if (!pending?.code || (key === 'a' && pending.risk?.confirm)) return;
       actApproval(key === 'a' ? 'approve' : 'deny', pending.code).catch((error) => alert(error.message));
     });
 

@@ -218,6 +218,8 @@ a floor independent of the agent's label mapping.
 
 The [confirmation countdown](/images/risk-approvals/countdown.png) starts on the first click.
 On [narrow screens](/images/risk-approvals/narrow.png) denial stays available during the delay.
+If another device replaces your confirmation, [start a fresh countdown](/images/risk-approvals/retry.png)
+by choosing Approve again. The [classic dashboard](/images/risk-approvals/classic.png) also lets you retry in the same dialog.
 
 A positive rule delay requires confirmation at any level. Delays range from 0 to 60000 ms.
 Deny always works immediately. Medium and higher calls cannot be approved by a batch,
