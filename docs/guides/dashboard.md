@@ -240,8 +240,10 @@ The dashboard checks npm for newer versions of `airlock-bot` and shows an upgrad
 The [macOS Companion app](https://github.com/airlock-dev/airlock/releases/latest) connects directly to the split management API at `http://127.0.0.1:4113` when you set its gateway bearer token to the management API secret. Companion-style clients stream from `/mobile/approvals/stream`, reconcile against `/mobile/approvals`, and post decisions by canonical approval ID. You can use these surfaces simultaneously; resolution events dismiss pending approvals everywhere.
 
 Approval cards summarize tool arguments automatically, including nested text and
-attachment metadata supplied by the caller. Long values are shortened and
-encoded data appears as a placeholder. Open **View Details** to inspect the
+attachment metadata supplied by the caller. Labels appear beside their values,
+and wrapped text stays in the value column. Use **Show more** on a collapsed
+single-call card to expand shortened text. Encoded data appears as a placeholder.
+Open **View Details** to inspect the
 arguments available to the companion and any configured provider preview.
 
 ## Graceful degradation

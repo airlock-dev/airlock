@@ -73,15 +73,14 @@ struct PlanEntriesView: View {
                     Text("\(index + 1).")
                         .font(.system(size: fontSize, design: .monospaced))
                         .foregroundStyle(.tertiary)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: maxVisible == nil ? 2 : 6) {
                         Text(entry.tool)
                             .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
                         if entry.args.isEmpty {
                             Text("No arguments")
                                 .font(.system(size: fontSize - 1))
                                 .foregroundStyle(.tertiary)
-                        }
-                        if maxVisible != nil {
+                        } else if maxVisible != nil {
                             ApprovalArgumentRows(summary: ApprovalArgumentSummary(entry.args, maxRows: 3))
                         } else {
                             detailRows(for: entry)

@@ -11,6 +11,7 @@ struct RequestCardView: View {
     var onApproveWithGrant: ((GrantSpec) -> Void)? = nil
 
     @State private var isExpanded = false
+    @State private var clipped = false
     @State private var acted = false
 
     private var toolAction: String? {
@@ -129,9 +130,10 @@ struct RequestCardView: View {
                     maxLines: isEffectivelyExpanded ? 4 : 2
                 )
                 VStack(alignment: .leading, spacing: 6) {
-                    ApprovalArgumentRows(summary: summary, valueLines: isEffectivelyExpanded ? 4 : 2)
+                    ApprovalArgumentRows(summary: summary, valueLines: isEffectivelyExpanded ? 6 : 2)
+                        .onPreferenceChange(ClippedArgument.self) { clipped = $0 }
 
-                    if showsExpandToggle && (summary.isTruncated || isExpanded) {
+                    if showsExpandToggle && (summary.isTruncated || clipped || isExpanded) {
                         Button(action: { isExpanded.toggle() }) {
                             Text(isExpanded ? "Show less" : "Show more")
                                 .font(.system(size: 10))
@@ -179,23 +181,55 @@ struct RequestCardView: View {
     }
 }
 
+private struct ClippedArgument: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = nextValue() || value
+    }
+}
+
 struct ApprovalArgumentRows: View {
     let summary: ApprovalArgumentSummary
     var valueLines = 2
 
+    private var labelWidth: CGFloat {
+        summary.rows.contains { $0.label.contains(" · ") } ? 120 : 76
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(summary.rows.enumerated()), id: \.offset) { _, row in
-                VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(verbatim: row.label)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Text(verbatim: row.value)
                         .font(.system(size: 11))
-                        .textSelection(.enabled)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .frame(width: labelWidth, alignment: .leading)
+                    let value = Text(verbatim: row.value)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                    value
                         .lineLimit(valueLines)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .background {
+                            // Wrapping can clip values below the formatter's character limit.
+                            GeometryReader { visible in
+                                value.fixedSize(horizontal: false, vertical: true)
+                                    .background {
+                                        GeometryReader { full in
+                                            Color.clear.preference(
+                                                key: ClippedArgument.self,
+                                                value: full.size.height > visible.size.height + 0.5
+                                            )
+                                        }
+                                    }
+                                    .hidden()
+                            }
+                        }
                 }
             }
             if summary.isTruncated {
