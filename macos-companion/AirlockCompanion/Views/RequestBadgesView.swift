@@ -81,17 +81,10 @@ struct PlanEntriesView: View {
                                 .font(.system(size: fontSize - 1))
                                 .foregroundStyle(.tertiary)
                         }
-                        ForEach(entry.argRows, id: \.key) { row in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(row.key)
-                                    .foregroundStyle(.tertiary)
-                                Text(row.value)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(maxVisible == nil ? 6 : 2)
-                                    .truncationMode(.tail)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .font(.system(size: fontSize - 1, design: .monospaced))
+                        if maxVisible != nil {
+                            ApprovalArgumentRows(summary: ApprovalArgumentSummary(entry.args, maxRows: 3))
+                        } else {
+                            detailRows(for: entry)
                         }
                     }
                 }
@@ -105,5 +98,20 @@ struct PlanEntriesView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func detailRows(for entry: PlanEntry) -> some View {
+        ForEach(entry.argRows, id: \.key) { row in
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(row.key)
+                    .foregroundStyle(.tertiary)
+                Text(row.value)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(6)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: fontSize - 1, design: .monospaced))
+        }
     }
 }

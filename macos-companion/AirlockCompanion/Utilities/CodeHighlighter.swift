@@ -174,34 +174,6 @@ enum CodeHighlighter {
         return combined
     }
 
-    static func argsPreviewString(for args: [String: JSONValue]) -> String {
-        var parts: [String] = []
-        var remainingCharacters = previewCharacterLimit
-        var remainingLines = previewLineLimit
-
-        for (key, value) in args.sorted(by: { $0.key < $1.key }) {
-            guard remainingCharacters > 0, remainingLines > 0 else {
-                parts.append("...")
-                break
-            }
-
-            let valueText = boundedText(
-                previewText(for: value, characterLimit: remainingCharacters),
-                characterLimit: remainingCharacters,
-                lineLimit: remainingLines
-            )
-            let renderedValue = valueText.contains("\n")
-                ? valueText.components(separatedBy: "\n").map { "  " + $0 }.joined(separator: "\n")
-                : valueText
-            let line = valueText.contains("\n") ? "\(key):\n\(renderedValue)" : "\(key): \(renderedValue)"
-            parts.append(line)
-            remainingCharacters -= valueText.count
-            remainingLines -= valueText.components(separatedBy: "\n").count
-        }
-
-        return parts.joined(separator: "\n")
-    }
-
     private static var appearanceToken: String {
         NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "dark" : "light"
     }

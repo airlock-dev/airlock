@@ -46,6 +46,34 @@ final class RenderSnapshotTests: XCTestCase {
         }), to: "\(dir)/mac-result.png", height: 620)
     }
 
+    func testRenderMultipartApprovalSummary() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["AIRLOCK_RENDER_DIR"] else {
+            throw XCTSkip("AIRLOCK_RENDER_DIR not set")
+        }
+        let request = ApprovalRequest(
+            id: "multipart-fixture",
+            code: "PREVIEW1",
+            agentId: "assistant",
+            tool: "messages/send_multipart",
+            args: [
+                "to": .string("recipient@example.test"),
+                "parts": .array([
+                    .object(["text": .string("Here’s the itinerary for our trip. I included the train times.")]),
+                    .object([
+                        "data_base64": .string(String(repeating: "VEVTVA==", count: 2_000)),
+                        "filename": .string("itinerary.pdf"),
+                        "mime_type": .string("application/pdf"),
+                    ]),
+                ]),
+            ],
+            timeoutMs: 0
+        )
+        try await render(
+            RequestCardView(request: request, onShowDetails: {}, onApprove: {}, onDeny: {}),
+            to: "\(dir)/mac-multipart-summary.png"
+        )
+    }
+
     private func detail(_ request: ApprovalRequest, loadPreview: ((String) async throws -> ApprovalPreview)? = nil) -> some View {
         RequestDetailView(
             request: request,

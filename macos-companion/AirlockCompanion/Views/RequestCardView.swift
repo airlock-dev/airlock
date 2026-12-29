@@ -13,8 +13,11 @@ struct RequestCardView: View {
     @State private var isExpanded = false
     @State private var acted = false
 
-    private var argsPreview: String {
-        CodeHighlighter.argsPreviewString(for: request.args)
+    private var toolAction: String? {
+        guard !request.isPlan, !request.isUserQuestion, !request.isResultReview,
+              let name = request.tool.split(separator: "/", maxSplits: 1).last,
+              !name.isEmpty else { return nil }
+        return ApprovalArgumentSummary.label(for: String(name))
     }
 
     private var contextItems: [(title: String, value: String)] {
@@ -58,13 +61,14 @@ struct RequestCardView: View {
             // Header row: request title + countdown
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(request.displayTitle)
+                    Text(toolAction ?? request.displayTitle)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Color.accentColor)
 
-                    Text(request.displaySubtitle)
+                    Text(toolAction == nil ? request.displaySubtitle : "\(request.agentId) · \(request.tool)")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
 
                     RequestBadgesView(request: request)
                         .padding(.top, 2)
@@ -118,22 +122,18 @@ struct RequestCardView: View {
                     .background(.quaternary.opacity(0.5))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             } else if !request.args.isEmpty {
-                // Args section - keep cards cheap; rich highlighting lives in detail.
-                let preview = argsPreview
-                let lineCount = preview.components(separatedBy: "\n").count
+                let summary = ApprovalArgumentSummary(
+                    request.args,
+                    maxRows: isEffectivelyExpanded ? 8 : 5,
+                    maxCharacters: isEffectivelyExpanded ? 320 : 120,
+                    maxLines: isEffectivelyExpanded ? 4 : 2
+                )
+                VStack(alignment: .leading, spacing: 6) {
+                    ApprovalArgumentRows(summary: summary, valueLines: isEffectivelyExpanded ? 4 : 2)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(preview)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .lineLimit(isEffectivelyExpanded ? 12 : 3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if lineCount > 3 && showsExpandToggle {
+                    if showsExpandToggle && (summary.isTruncated || isExpanded) {
                         Button(action: { isExpanded.toggle() }) {
-                            Text(isEffectivelyExpanded ? "Show less" : "Show more (\(lineCount - 3) more lines)")
+                            Text(isExpanded ? "Show less" : "Show more")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
                         }
@@ -176,5 +176,34 @@ struct RequestCardView: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(borderColor, lineWidth: isSelected || request.escalated ? 2 : 0.5)
         )
+    }
+}
+
+struct ApprovalArgumentRows: View {
+    let summary: ApprovalArgumentSummary
+    var valueLines = 2
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(summary.rows.enumerated()), id: \.offset) { _, row in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: row.label)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Text(verbatim: row.value)
+                        .font(.system(size: 11))
+                        .textSelection(.enabled)
+                        .lineLimit(valueLines)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if summary.isTruncated {
+                Text("More in View Details")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
