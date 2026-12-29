@@ -16,9 +16,18 @@ struct RequestCardView: View {
 
     private var toolAction: String? {
         guard !request.isPlan, !request.isUserQuestion, !request.isResultReview,
-              let name = request.tool.split(separator: "/", maxSplits: 1).last,
+              let name = request.tool.split(separator: "/").last,
               !name.isEmpty else { return nil }
         return ApprovalArgumentSummary.label(for: String(name))
+    }
+
+    private var subtitle: String {
+        guard toolAction != nil else { return request.displaySubtitle }
+        return [request.tool, request.agentId].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var detailsTitle: String {
+        request.isResultReview ? "Review result" : "View Details"
     }
 
     private var contextItems: [(title: String, value: String)] {
@@ -66,7 +75,7 @@ struct RequestCardView: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Color.accentColor)
 
-                    Text(toolAction == nil ? request.displaySubtitle : "\(request.agentId) · \(request.tool)")
+                    Text(subtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -123,17 +132,21 @@ struct RequestCardView: View {
                     .background(.quaternary.opacity(0.5))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             } else if !request.args.isEmpty {
-                let summary = ApprovalArgumentSummary(
-                    request.args,
-                    maxRows: isEffectivelyExpanded ? 8 : 5,
-                    maxCharacters: isEffectivelyExpanded ? 320 : 120,
-                    maxLines: isEffectivelyExpanded ? 4 : 2
+                let summary = argumentSummary(expanded: isEffectivelyExpanded)
+                let canExpand = !isEffectivelyExpanded && (
+                    clipped || (summary.isTruncated && summary.rows != argumentSummary(expanded: true).rows)
                 )
                 VStack(alignment: .leading, spacing: 6) {
                     ApprovalArgumentRows(summary: summary, valueLines: isEffectivelyExpanded ? 6 : 2)
                         .onPreferenceChange(ClippedArgument.self) { clipped = $0 }
 
-                    if showsExpandToggle && (summary.isTruncated || clipped || isExpanded) {
+                    if (summary.isTruncated || clipped) && (isEffectivelyExpanded || !canExpand) {
+                        Text("More in \(detailsTitle)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if showsExpandToggle && (canExpand || isExpanded) {
                         Button(action: { isExpanded.toggle() }) {
                             Text(isExpanded ? "Show less" : "Show more")
                                 .font(.system(size: 10))
@@ -151,7 +164,7 @@ struct RequestCardView: View {
             }
 
             Button(action: onShowDetails) {
-                Label(request.isResultReview ? "Review result" : "View Details", systemImage: "doc.text.magnifyingglass")
+                Label(detailsTitle, systemImage: "doc.text.magnifyingglass")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
             }
@@ -179,9 +192,18 @@ struct RequestCardView: View {
                 .stroke(borderColor, lineWidth: isSelected || request.escalated ? 2 : 0.5)
         )
     }
+
+    private func argumentSummary(expanded: Bool) -> ApprovalArgumentSummary {
+        ApprovalArgumentSummary(
+            request.args,
+            maxRows: expanded ? 8 : 5,
+            maxCharacters: expanded ? 320 : 120,
+            maxLines: expanded ? 6 : 2
+        )
+    }
 }
 
-private struct ClippedArgument: PreferenceKey {
+struct ClippedArgument: PreferenceKey {
     static let defaultValue = false
 
     static func reduce(value: inout Bool, nextValue: () -> Bool) {
@@ -231,11 +253,6 @@ struct ApprovalArgumentRows: View {
                             }
                         }
                 }
-            }
-            if summary.isTruncated {
-                Text("More in View Details")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -58,12 +58,15 @@ struct PlanEntriesView: View {
     var maxVisible: Int? = nil
     var fontSize: CGFloat = 11
 
+    @State private var clipped = false
+
     private var visible: [PlanEntry] {
         guard let maxVisible else { return entries }
         return Array(entries.prefix(maxVisible))
     }
 
     var body: some View {
+        let summaries = maxVisible.map { _ in visible.map { ApprovalArgumentSummary($0.args, maxRows: 3) } } ?? []
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(visible.enumerated()), id: \.offset) { index, entry in
                 if index > 0 {
@@ -81,7 +84,7 @@ struct PlanEntriesView: View {
                                 .font(.system(size: fontSize - 1))
                                 .foregroundStyle(.tertiary)
                         } else if maxVisible != nil {
-                            ApprovalArgumentRows(summary: ApprovalArgumentSummary(entry.args, maxRows: 3))
+                            ApprovalArgumentRows(summary: summaries[index])
                         } else {
                             detailRows(for: entry)
                         }
@@ -94,9 +97,14 @@ struct PlanEntriesView: View {
                 Text("+ \(entries.count - visible.count) more — View Details for all")
                     .font(.system(size: max(fontSize - 1, 9)))
                     .foregroundStyle(.secondary)
+            } else if maxVisible != nil && (clipped || summaries.contains(where: \.isTruncated)) {
+                Text("More in View Details")
+                    .font(.system(size: max(fontSize - 1, 9)))
+                    .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onPreferenceChange(ClippedArgument.self) { clipped = $0 }
     }
 
     private func detailRows(for entry: PlanEntry) -> some View {
@@ -106,8 +114,6 @@ struct PlanEntriesView: View {
                     .foregroundStyle(.tertiary)
                 Text(row.value)
                     .foregroundStyle(.secondary)
-                    .lineLimit(6)
-                    .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .font(.system(size: fontSize - 1, design: .monospaced))
