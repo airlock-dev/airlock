@@ -202,6 +202,10 @@ export function mobileApiPlugin(app: FastifyInstance, opts: MobileApiOptions): v
     if (!engine.hasPending(id)) {
       return reply.code(409).send({ error: 'Approval has resolved or is unavailable.' });
     }
+    if ((request.body as { confirm?: boolean } | undefined)?.confirm === true)
+      return (
+        engine.beginConfirmation(id) ?? reply.code(409).send({ error: 'Confirmation unavailable' })
+      );
     const preview = opts.approvalPreviews
       ? await opts.approvalPreviews.readPending(id)
       : { status: 'unavailable' };

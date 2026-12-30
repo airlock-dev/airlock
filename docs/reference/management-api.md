@@ -265,12 +265,22 @@ Lists all pending approval requests.
 ]
 ```
 
-`kind` is `call`, `plan`, or `question`; `mode` is `sync` or `async`. Optional
+`kind` is `call`, `plan`, `result`, or `question`; `mode` is `sync` or `async`. Optional
 fields appear only when they apply: `context` (the agent's stated `reason` and `note`),
 `sandbox` (resolved sandbox summary), `tier` / `provider` / `escalated` (the
 grant subject), `plan` (the calls listed in an `airlock/request_approval` plan),
 `batchId` / `batchCode` (notification batch), and `grantOptions` (grant scopes
 this request can be widened into).
+
+### `POST /hitl/confirm/:id`
+
+Requests with a [risk assessment](../concepts/approvals-and-audit.md#risk-based-confirmation)
+include `risk.level`, `risk.reasons`, `risk.confirm` and `risk.delayMs`. When `risk.confirm` is
+true, call this endpoint on the operator's first approval action. It returns
+`{ "status": "ready", "reviewToken": "...", "delayMs": 3000 }` and leaves the request pending.
+Wait at least `delayMs` and obtain a second explicit confirmation before posting
+`{ "reviewToken": "..." }` to the approval endpoint. A new challenge replaces the old token.
+Missing, stale or early confirmations return `409`. Denial requires no challenge.
 
 ### `POST /hitl/approve/:id`
 
@@ -306,7 +316,7 @@ profile.
 ### `POST /hitl/approvals/decisions`
 
 Decide an explicit list of approvals in one call. Flagged (escalated) requests are skipped on
-approve unless you pass `"include_flagged": true`.
+approve unless you pass `"include_flagged": true`. Calls requiring individual review under a risk policy are always skipped.
 
 ```bash
 curl -X POST http://localhost:4113/hitl/approvals/decisions \
