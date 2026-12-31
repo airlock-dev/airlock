@@ -267,10 +267,17 @@ async function liveDiscovery(
   const resourceMetadataUrl =
     hintResourceMetadataUrl ??
     (known?.resourceMetadataUrl ? new URL(known.resourceMetadataUrl) : undefined);
+  // The SDK can throw a plain Error without a status. Keep only the current request's status.
+  let status: number | undefined;
   try {
     const info = await discoverOAuthServerInfo(serverUrl, {
       resourceMetadataUrl,
-      fetchFn: oauthFetch,
+      fetchFn: async (url, init) => {
+        status = undefined;
+        const response = await oauthFetch(url, init);
+        status = response.status;
+        return response;
+      },
     });
     const state: OAuthDiscoveryState = {
       authorizationServerUrl: String(info.authorizationServerUrl),
@@ -286,7 +293,11 @@ async function liveDiscovery(
     }
     return { state };
   } catch (err) {
-    return { problem: describeError(err), category: errorCategory(err) };
+    const category = errorCategory(err);
+    return {
+      problem: describeError(err),
+      category: category === 'unknown' ? errorCategory({ status }) : category,
+    };
   }
 }
 

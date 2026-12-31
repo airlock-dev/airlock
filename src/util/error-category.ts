@@ -2,6 +2,16 @@
 const categories = new Map<string, string>([
   ['ENOTFOUND', 'dns'],
   ['EAI_AGAIN', 'dns'],
+  ['EAI_NONAME', 'dns'],
+  ['EAI_FAIL', 'dns'],
+  ['EHOSTUNREACH', 'unreachable'],
+  ['ENETUNREACH', 'unreachable'],
+  ['EHOSTDOWN', 'unreachable'],
+  ['EADDRNOTAVAIL', 'address_unavailable'],
+  ['ERR_INVALID_URL', 'invalid_url'],
+  ['SELF_SIGNED_CERT_IN_CHAIN', 'tls'],
+  ['CERT_NOT_YET_VALID', 'tls'],
+  ['ERR_SSL_WRONG_VERSION_NUMBER', 'tls'],
   ['ECONNREFUSED', 'refused'],
   ['ECONNRESET', 'reset'],
   ['ETIMEDOUT', 'timeout'],
@@ -33,6 +43,7 @@ const httpCategories = new Map(
 export function errorCategory(error: unknown): string {
   // fetch wraps network failures in a TypeError. Bound traversal even for circular causes.
   for (let depth = 0; depth < 4 && error && typeof error === 'object'; depth++) {
+    if ('name' in error && error.name === 'TimeoutError') return 'timeout';
     if ('code' in error && typeof error.code === 'string') {
       const category = categories.get(error.code);
       if (category) return category;

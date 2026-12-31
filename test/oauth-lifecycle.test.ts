@@ -682,6 +682,17 @@ describe('OAuth lifecycle — rotation and restarts', () => {
 });
 
 describe('OAuth lifecycle — transient failures', () => {
+  it('reports a timed-out refresh as ambiguous with a safe timeout category', async () => {
+    await seedGrant();
+    setOAuthRequestTimeout(300);
+    world.failures = ['hang'];
+    expect(await refreshGrant(provider(), world.mcpUrl)).toMatchObject({
+      kind: 'failed',
+      category: 'timeout',
+      ambiguous: true,
+    });
+  });
+
   it('retries 5xx, resets, garbage bodies and timeouts with backoff and never touches the grant', async () => {
     setOAuthRequestTimeout(300);
     await seedGrant();
@@ -794,7 +805,7 @@ describe('OAuth lifecycle — discovery outages', () => {
     world.asMetadataDown = true;
     const before = await readFile(tokenFile(), 'utf-8');
     const outcome = await refreshGrant(provider(), world.mcpUrl);
-    expect(outcome.kind).toBe('failed');
+    expect(outcome).toMatchObject({ kind: 'failed', category: 'http_503' });
     expect(await readFile(tokenFile(), 'utf-8')).toBe(before);
     await expectUsableGrant();
   });

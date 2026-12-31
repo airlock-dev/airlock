@@ -784,7 +784,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
     return new Promise((resolve, reject) => {
       this.rejectLoopbackCallback = reject;
 
-      this.callbackServer = createServer((req, res) => {
+      const server = createServer((req, res) => {
         const url = new URL(req.url ?? '/', `http://127.0.0.1:${this.callbackPort}`);
         if (url.pathname !== '/oauth/callback') {
           res.writeHead(404);
@@ -827,11 +827,16 @@ export class FileOAuthProvider implements OAuthClientProvider {
         res.end('Missing code parameter');
       });
 
-      this.callbackServer.listen(this.callbackPort, '127.0.0.1', () => {
-        this.log.info({ port: this.callbackPort }, 'OAuth callback server listening');
+      this.callbackServer = server;
+      server.listen(this.callbackPort, '127.0.0.1', () => {
+        const address = server.address();
+        this.log.info(
+          { port: typeof address === 'object' ? address?.port : undefined },
+          'OAuth callback server listening'
+        );
       });
 
-      this.callbackServer.on('error', (err) => {
+      server.on('error', (err) => {
         this.log.error('OAuth callback server error');
         reject(err);
         this.stopCallbackServer();
