@@ -92,19 +92,20 @@ providers:
 | `upstream_instructions`         | all object forms       | `include`  | `ignore` drops the provider's own advertised instructions                                                     |
 | `credential_probe`              | `stdio`, `sse`, `http` | —          | Read-only call that proves the credential works (see below)                                                   |
 | `mcp_apps`                      | `stdio`, `sse`, `http` | `false`    | Proxy the provider's MCP Apps inline views ([details](../concepts/providers-and-tools.md#mcp-apps-inline-ui)) |
-| `forward_meta`                  | `stdio`, `sse`, `http` | `true`     | `false` drops agent-supplied `_meta` from tool calls (see below)                                              |
+| `forward_meta`                  | `stdio`, `sse`, `http` | `false`    | `true` forwards agent-supplied `_meta` on tool calls (see below)                                              |
 
 Built-ins can be written as the bare string `builtin` or as `{ type: builtin, enabled: false }`.
 
 ### Agent-supplied `_meta`: `forward_meta`
 
-By default Airlock forwards the MCP `_meta` an agent puts on a tool call. `_meta` is not part of the
-arguments shown for approval or covered by a grant, and it is not written to the audit log. Set
-`forward_meta: false` for providers that act on `_meta` keys. Airlock then drops every key the agent
-supplied. Keys it sets itself are still sent: `agentId`, `authenticatedAgentId` (not on operator
-previews), and the MCP protocol envelope of newer protocol versions. Airlock's own use of `_meta` is unaffected: session ids
-(`dev.airlock/session`) and progress while a call waits for approval keep working, but the provider
-no longer receives the agent's progress token or trace context.
+Airlock drops agent-supplied MCP `_meta` before forwarding tool calls. Airlock still sets
+`agentId` and, outside operator previews, `authenticatedAgentId`. Session resolution and approval
+progress continue to work locally.
+
+**Upgrading** — If a provider needs client progress tokens, trace context, or custom metadata,
+set `forward_meta: true` on that provider. This forwards all agent-supplied keys except protected
+identity fields. Only enable it if those keys cannot change what the approved operation does.
+Approval prompts, grant fingerprints, and audit arguments exclude this metadata.
 
 ### Add an HTTP provider with a bearer token while Airlock is running
 

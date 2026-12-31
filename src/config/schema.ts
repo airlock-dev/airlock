@@ -102,7 +102,7 @@ const McpAppsFields = {
  * Whether the `_meta` an agent puts on a tool call is forwarded to this provider. `_meta` is not part
  * of the arguments an operator approves and is not written to the audit log, so `false` withholds it
  * from providers that act on it. Keys Airlock or the MCP SDK sets itself are still sent.
- * Absent means forward.
+ * Forwarding requires explicit opt-in.
  */
 const ForwardMetaFields = {
   forward_meta: z.boolean().optional(),

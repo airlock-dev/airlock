@@ -225,7 +225,7 @@ describe('McpBackendAdapter sandbox', () => {
     const { McpBackendAdapter } = await import('../src/backend/mcp-adapter.js');
 
     const pool = makePool();
-    const adapter = new McpBackendAdapter('messages', pool, stdioConfig);
+    const adapter = new McpBackendAdapter('messages', pool, { ...stdioConfig, forward_meta: true });
 
     await adapter.call({
       tool: 'messages/get_chat_messages',
@@ -253,7 +253,7 @@ describe('McpBackendAdapter sandbox', () => {
     const { McpBackendAdapter } = await import('../src/backend/mcp-adapter.js');
 
     const pool = makePool();
-    const adapter = new McpBackendAdapter('messages', pool, stdioConfig);
+    const adapter = new McpBackendAdapter('messages', pool, { ...stdioConfig, forward_meta: true });
 
     await adapter.call({
       tool: 'messages/get_chat_messages',

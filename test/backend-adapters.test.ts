@@ -7,7 +7,7 @@ import { AirlockBackendAdapter } from '../src/backend/airlock-adapter.js';
 import { ActivityStream } from '../src/activity/stream.js';
 import type { ClientPool } from '../src/pool/pool.js';
 import type { AgentConfig, SecurityConfig } from '../src/config/schema.js';
-import { GatewayConfig } from '../src/config/schema.js';
+import { GatewayConfig, McpServerConfig } from '../src/config/schema.js';
 import type { AgentVisibleTool } from '../src/registry/registry.js';
 
 function makeAgentConfig(overrides: Partial<AgentConfig> = {}): AgentConfig {
@@ -67,7 +67,11 @@ describe('McpBackendAdapter', () => {
     const pool = makePool({
       callTool: vi.fn().mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] }),
     });
-    const adapter = new McpBackendAdapter('messages', pool);
+    const adapter = new McpBackendAdapter(
+      'messages',
+      pool,
+      McpServerConfig.parse({ type: 'stdio', command: 'node', forward_meta: true })
+    );
 
     const result = await adapter.call({
       tool: 'messages/get_chat_messages',
@@ -96,7 +100,11 @@ describe('McpBackendAdapter', () => {
     const pool = makePool({
       callTool: vi.fn().mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] }),
     });
-    const adapter = new McpBackendAdapter('messages', pool);
+    const adapter = new McpBackendAdapter(
+      'messages',
+      pool,
+      McpServerConfig.parse({ type: 'stdio', command: 'node', forward_meta: true })
+    );
 
     const result = await adapter.call({
       tool: 'messages/get_chat_messages',
@@ -128,9 +136,9 @@ describe('McpBackendAdapter', () => {
     ['stdio', { type: 'stdio', command: 'node' }],
     ['sse', { type: 'sse', url: 'https://example.com/sse' }],
     ['http', { type: 'http', url: 'https://example.com/mcp' }],
-  ])('drops agent-supplied request metadata for %s with forward_meta: false', async (_, server) => {
+  ])('drops agent-supplied request metadata for %s by default', async (_, server) => {
     const config = GatewayConfig.parse({
-      providers: { messages: { ...server, forward_meta: false } },
+      providers: { messages: server },
     });
     const pool = makePool({ getMcpIds: vi.fn().mockReturnValue(['messages']) });
     const adapter = buildAdapters(config, pool).find((a) => a.id === 'mcp:messages')!;

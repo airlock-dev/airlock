@@ -108,7 +108,7 @@ export class McpBackendAdapter implements BackendAdapter {
     }
     const originalName = toolCall.tool.slice(prefix.length);
     const sandbox = toolCall.meta?.sandbox as ResolvedSandboxConfig | undefined;
-    const requestMeta = mcpRequestMeta(toolCall, this.serverConfig?.forward_meta !== false);
+    const requestMeta = mcpRequestMeta(toolCall, this.serverConfig?.forward_meta === true);
     const uploadPlan = toolCall.meta?.uploadPlan as UploadExecutionPlan | undefined;
 
     const sessionId =
