@@ -336,7 +336,8 @@ describe('toolsApiPlugin', () => {
         'github/list_prs',
         {},
         'myagent',
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(AbortSignal)
       );
     });
 
@@ -372,7 +373,8 @@ describe('toolsApiPlugin', () => {
         'github/list_prs',
         { repo: 'airlock' },
         'myagent',
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(AbortSignal)
       );
     });
 
@@ -416,7 +418,8 @@ describe('toolsApiPlugin', () => {
         'github/list_prs',
         { repo: 'airlock' },
         'myagent',
-        expect.objectContaining({ downstreamSessionId: 'myagent:session-a' })
+        expect.objectContaining({ downstreamSessionId: 'myagent:session-a' }),
+        expect.any(AbortSignal)
       );
     });
 
@@ -444,7 +447,8 @@ describe('toolsApiPlugin', () => {
         'github/list_prs',
         { repo: 'airlock' },
         'myagent',
-        expect.objectContaining({ downstreamSessionId: 'myagent:session-b' })
+        expect.objectContaining({ downstreamSessionId: 'myagent:session-b' }),
+        expect.any(AbortSignal)
       );
 
       await sessionApp.close();

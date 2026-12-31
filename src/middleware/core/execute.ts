@@ -90,7 +90,7 @@ export function executeMiddleware(): Middleware {
 
     try {
       const callResult = await withExecutionTimeout(
-        registry.call(ctx.toolName, ctx.args, ctx.agentId, ctx.meta),
+        registry.call(ctx.toolName, ctx.args, ctx.agentId, ctx.meta, ctx.signal),
         limits.callExecutionTimeoutMs,
         ctx.toolName
       );

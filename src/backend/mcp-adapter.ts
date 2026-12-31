@@ -141,22 +141,26 @@ export class McpBackendAdapter implements BackendAdapter {
 
     // If sandbox config is present and server is stdio, spawn an ephemeral sandboxed instance
     if (sandbox && this.serverConfig?.type === 'stdio') {
-      return this.callSandboxed(originalName, effectiveArgs, sandbox, requestMeta, beforeDispatch);
+      return this.callSandboxed(
+        originalName,
+        effectiveArgs,
+        sandbox,
+        requestMeta,
+        beforeDispatch,
+        toolCall.signal
+      );
     }
 
     try {
       beforeDispatch?.();
-      const data = beforeDispatch
-        ? await this.pool.callTool(
-            this.mcpId,
-            originalName,
-            effectiveArgs,
-            requestMeta,
-            beforeDispatch
-          )
-        : requestMeta
-          ? await this.pool.callTool(this.mcpId, originalName, effectiveArgs, requestMeta)
-          : await this.pool.callTool(this.mcpId, originalName, effectiveArgs);
+      const data = await this.pool.callTool(
+        this.mcpId,
+        originalName,
+        effectiveArgs,
+        requestMeta,
+        beforeDispatch,
+        toolCall.signal
+      );
       return { success: true, data };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -171,7 +175,8 @@ export class McpBackendAdapter implements BackendAdapter {
     args: Record<string, unknown>,
     sandbox: ResolvedSandboxConfig,
     requestMeta?: McpRequestMeta,
-    beforeDispatch?: () => void
+    beforeDispatch?: () => void,
+    signal?: AbortSignal
   ): Promise<ToolResult> {
     if (!this.serverConfig || this.serverConfig.type !== 'stdio') {
       return { success: false, error: 'Sandboxed call requires stdio MCP server config' };
@@ -230,7 +235,7 @@ export class McpBackendAdapter implements BackendAdapter {
       const request = requestMeta
         ? { name: toolName, arguments: args, _meta: requestMeta }
         : { name: toolName, arguments: args };
-      const data = await client.callTool(request);
+      const data = await client.callTool(request, { signal });
       return { success: true, data };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : String(err) };
