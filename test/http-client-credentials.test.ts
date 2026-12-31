@@ -7,6 +7,7 @@
  * and a dead client secret surfaces as `auth_required` rather than as a network outage.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { SdkErrorCode, SdkHttpError } from '@modelcontextprotocol/client';
 import type { ClientCredentialsConfig } from '../src/config/schema.js';
 
 const transportOptions: Array<Record<string, unknown>> = [];
@@ -25,6 +26,7 @@ vi.mock('@modelcontextprotocol/client', async (importOriginal) => ({
   StreamableHTTPClientTransport: vi.fn().mockImplementation((_url, opts) => {
     transportOptions.push(opts ?? {});
     return {
+      sessionId: 'stale-id',
       onclose: null as (() => void) | null,
       finishAuth: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -275,7 +277,7 @@ describe('HttpMcpClient with client_credentials', () => {
 
     let active = true;
     nextCallToolImpl = async () => {
-      throw new Error('Invalid or expired session ID');
+      throw new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'Not Found', { status: 404 });
     };
     nextConnectImpl = async () => {
       // Revoke while the HTTP transport is reconnecting
