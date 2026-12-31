@@ -142,7 +142,7 @@ export interface AuditEntry {
 }
 
 export interface GrantOption {
-  scope: 'tool' | 'tier' | 'provider' | 'profile';
+  scope: 'call' | 'tool' | 'tier' | 'provider' | 'profile';
   label: string;
   tier?: 'read' | 'write';
   profile?: string;
@@ -200,7 +200,7 @@ export interface PendingApproval {
 export interface DecideOptions {
   reviewToken?: string;
   remember?: 'always' | 'temporary';
-  grantScope?: 'tool' | 'tier' | 'provider' | 'profile';
+  grantScope?: GrantOption['scope'];
   grantTier?: 'read' | 'write';
   grantProfile?: string;
   durationMs?: number;

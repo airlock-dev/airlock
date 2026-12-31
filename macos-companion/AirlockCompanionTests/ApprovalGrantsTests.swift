@@ -13,6 +13,7 @@ final class ApprovalGrantsTests: XCTestCase {
             "kind": "call", "mode": "sync", "tier": "read", "provider": "gmail", "escalated": false,
             "batchId": "batch-9", "batchCode": "BRAVO-2", "batchSize": 3,
             "grantOptions": [
+                { "scope": "call", "label": "Same tool and arguments" },
                 { "scope": "tool", "label": "Allow gmail/read_email" },
                 { "scope": "tier", "tier": "read", "label": "Allow read-only gmail tools" },
                 { "scope": "profile", "profile": "mail-reader", "label": "Allow profile mail-reader" }
@@ -31,9 +32,10 @@ final class ApprovalGrantsTests: XCTestCase {
         XCTAssertEqual(request.batchCode, "BRAVO-2")
         XCTAssertEqual(request.batchSize, 3)
         XCTAssertEqual(request.groupKey, "batch:batch-9")
-        XCTAssertEqual(request.grantOptions.count, 3)
-        XCTAssertEqual(request.grantOptions[1].tier, "read")
-        XCTAssertEqual(request.grantOptions[2].profile, "mail-reader")
+        XCTAssertEqual(request.grantOptions.count, 4)
+        XCTAssertEqual(request.grantOptions[0].spec(durationMs: 900_000), GrantSpec(scope: "call", durationMs: 900_000))
+        XCTAssertEqual(request.grantOptions[2].tier, "read")
+        XCTAssertEqual(request.grantOptions[3].profile, "mail-reader")
         XCTAssertTrue(request.canBulkApprove)
     }
 

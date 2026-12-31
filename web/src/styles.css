@@ -1676,6 +1676,10 @@ input[type='radio'] {
     transform: scale(0.97) translateY(var(--from-y, -4px));
   }
 }
+.decision-bar .menu {
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+}
 .menu.is-up {
   bottom: calc(100% + 6px);
   --origin: bottom right;

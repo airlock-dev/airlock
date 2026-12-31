@@ -138,10 +138,17 @@ How you create a grant depends on the channel:
 
 - **Chat channels** (Telegram, OpenClaw, stdio): `approve ABC123 15m`, or `approve ABC123 1h reads`.
   Valid scope words are `tool`, `reads`, `writes` and `provider`.
-- **iOS / macOS companions and the dashboard:** "Approve & allow…" on the request.
+- **iOS and macOS companions:** open “Approve & Allow…” and choose “Same tool and arguments”,
+  then a duration. On the **web dashboard**, open the arrow beside “Approve once” and choose
+  “This exact call” for 15 minutes or 1 hour. The grant does not cover changed arguments.
+  Choose “Approve once” to avoid granting repeat access.
 - **macOS dialog provider:** the "Allow 15m" button.
 - **TUI:** the `t` key.
 - **API:** pass `grant` when approving, or create one up front with `POST /hitl/grants`.
+
+![Exact-call options above tool-wide access on the dashboard](/images/exact-call/dashboard.png)
+
+[View the approval menu on a narrow screen](/images/exact-call/narrow.png).
 
 #### Safety tiers
 

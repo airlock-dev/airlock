@@ -251,6 +251,36 @@ describe('mobileApiPlugin', () => {
     await expect(ticket.result).resolves.toBe('denied');
   });
 
+  it('offers exact calls to companions and binds the decision to the pending arguments', async () => {
+    const headers = { authorization: 'Bearer admin-secret' };
+    const subject = {
+      agentId: 'dev',
+      tool: 'exec/run',
+      provider: 'exec',
+      tier: 'read' as const,
+      escalated: false,
+      fingerprint: 'original',
+    };
+    const ticket = engine.create({
+      agentId: 'dev',
+      tool: subject.tool,
+      args: { cmd: 'pwd' },
+      subject,
+    });
+    const pending = await app.inject({ method: 'GET', url: '/mobile/approvals', headers });
+    const [option] = pending.json().approvals[0].grantOptions;
+    expect(option).toEqual({ scope: 'call', label: 'Same tool and arguments' });
+    const decision = await app.inject({
+      method: 'POST',
+      url: `/mobile/approvals/${ticket.id}/decision`,
+      headers,
+      payload: { decision: 'approved', grant: { scope: option.scope, duration_ms: 900_000 } },
+    });
+    expect(decision.statusCode).toBe(200);
+    expect(engine.consumeGrant({ ...subject, fingerprint: 'different' })).toBeUndefined();
+    expect(engine.consumeGrant(subject)?.scope.kind).toBe('call');
+  });
+
   it('registers an iOS device and accepts approval decisions from its token', async () => {
     const register = await app.inject({
       method: 'POST',

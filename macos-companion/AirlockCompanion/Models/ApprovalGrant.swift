@@ -59,7 +59,7 @@ struct ApprovalGrant: Decodable, Identifiable, Equatable, Sendable {
         let provider = scope["provider"]?.plainString
         switch scopeKind {
         case "call":
-            return "One exact \(tool ?? "call")"
+            return "\(tool ?? "Tool") with the same arguments"
         case "tool":
             return tool ?? "Tool"
         case "tier":

@@ -296,7 +296,7 @@ struct GrantScopeInfo: Decodable, Equatable, Sendable {
     var displayString: String {
         switch kind {
         case "call":
-            return "One call to \(tool ?? "tool")"
+            return "\(tool ?? "Tool") with the same arguments"
         case "tool":
             return "Any call to \(tool ?? "tool")"
         case "tier":
