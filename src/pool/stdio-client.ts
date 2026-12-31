@@ -183,7 +183,7 @@ export class StdioMcpClient {
       : { name, arguments: args };
     const invoke = (): Promise<unknown> => {
       beforeSend?.();
-      return this.client!.callTool(request, signal ? { signal } : undefined);
+      return this.client!.callTool(request, { signal });
     };
     return beforeSend ? this.sendGuardStorage.run(beforeSend, invoke) : invoke();
   }

@@ -238,13 +238,7 @@ export class ToolRegistry {
     for (const adapter of this.adapters) {
       const prefix = getAdapterPrefix(adapter);
       if (prefix && resolvedName.startsWith(prefix)) {
-        const result = await adapter.call({
-          tool: resolvedName,
-          args,
-          agentId,
-          meta,
-          ...(signal ? { signal } : {}),
-        });
+        const result = await adapter.call({ tool: resolvedName, args, agentId, meta, signal });
         if (!result.success) {
           throw new Error(result.error ?? 'Tool call failed');
         }

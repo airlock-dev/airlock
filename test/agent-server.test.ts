@@ -225,10 +225,14 @@ describe('call_tool — allowlist enforcement', () => {
         deps.hitlEngine.approve(deps.hitlEngine.getPending()[0].id);
         await pending;
 
-        expect(pool.callTool).toHaveBeenCalledWith('github', 'create_pr', expect.anything(), {
-          agentId: 'resolved-chat-7',
-          authenticatedAgentId: 'agent1',
-        });
+        expect(pool.callTool).toHaveBeenCalledWith(
+          'github',
+          'create_pr',
+          expect.anything(),
+          { agentId: 'resolved-chat-7', authenticatedAgentId: 'agent1' },
+          undefined,
+          expect.any(AbortSignal)
+        );
       } finally {
         vi.useRealTimers();
       }
