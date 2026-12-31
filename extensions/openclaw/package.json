@@ -6,13 +6,12 @@
   "dependencies": {
     "@sinclair/typebox": "0.34.48"
   },
-  "devDependencies": {
-    "openclaw": "latest"
+  "peerDependencies": {
+    "openclaw": "*"
   },
-  "overrides": {
+  "peerDependenciesMeta": {
     "openclaw": {
-      "ws": "^8.23.4",
-      "npm": "12.2.3"
+      "optional": true
     }
   }
 }
