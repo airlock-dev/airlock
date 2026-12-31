@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.5.0](https://github.com/airlock-dev/airlock/compare/airlock-bot-v0.4.2...airlock-bot-v0.5.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **providers:** require explicit opt-in for caller metadata forwarding
+* **cli:** require explicit opt-in to inherit the gateway environment
+
+### Features
+
+* **admin:** GET /admin/policy shows the decision per agent and tool ([d180994](https://github.com/airlock-dev/airlock/commit/d180994824c792d9f0845e233869fe38af8fb58f))
+* **approvals:** show the session an agent names in approval requests ([96c8e80](https://github.com/airlock-dev/airlock/commit/96c8e8014f864e58a1b41d171e34421b57a8b611))
+* **audit:** page through GET /audit and look up rows by request id ([e920f4b](https://github.com/airlock-dev/airlock/commit/e920f4b53f988890bdee496bd77ef402a1783151))
+
+
+### Bug Fixes
+
+* **admin:** resolve aliases per agent in GET /admin/policy ([49405b2](https://github.com/airlock-dev/airlock/commit/49405b2cc75d560a2e3e8f41279f6d325f4293cb))
+* **approvals:** fail closed on approval results the gate does not know ([b205f84](https://github.com/airlock-dev/airlock/commit/b205f84df58a5a079d9a5cdf2436356be540f744))
+* **audit:** order every page of GET /audit by id ([62777c8](https://github.com/airlock-dev/airlock/commit/62777c8230bbe37c1ed6017323011c394b4a0d59))
+* classify OAuth timeouts and discovery HTTP failures safely ([40bd912](https://github.com/airlock-dev/airlock/commit/40bd912c2ae31433638c9518ff58fb84cb573ffd))
+* **cli:** require explicit opt-in to inherit the gateway environment ([86ab9a7](https://github.com/airlock-dev/airlock/commit/86ab9a70192d1710d28f5f1d0382062bbe358366))
+* credit unchanged release drafts without blocking publication ([f5769da](https://github.com/airlock-dev/airlock/commit/f5769da840888439c8a78e49afbab938a95890ba))
+* **mcp:** pass the agent's cancellation on to the upstream MCP call ([6e7576f](https://github.com/airlock-dev/airlock/commit/6e7576f65a2b2c5efc4cab7d97c1885f447df80d))
+* **openclaw:** import the bridge API type from the plugin entry point ([cf838ec](https://github.com/airlock-dev/airlock/commit/cf838ec5e03870110883bc6c3eab4e1e76882727))
+* patch vulnerable dependencies and harden HTTP and OAuth handling ([39fbd51](https://github.com/airlock-dev/airlock/commit/39fbd51a9c5b2bc86b21e60748d99ea4b53af388))
+* patch vulnerable dependencies and harden HTTP and OAuth handling ([5554d3f](https://github.com/airlock-dev/airlock/commit/5554d3f45b5788c8ad26857093c2ac9171b0c367))
+* prevent replaying HTTP tool calls on ambiguous session errors ([#239](https://github.com/airlock-dev/airlock/issues/239)) ([1ee1854](https://github.com/airlock-dev/airlock/commit/1ee1854ec9c89273f13d275810d3486d625122f7))
+* **providers:** require explicit opt-in for caller metadata forwarding ([53cd8cf](https://github.com/airlock-dev/airlock/commit/53cd8cf820b8f3252fb6c2b8d74ba560a450740a))
+* retain provider context and safe OAuth refresh failure categories ([5e1b9f2](https://github.com/airlock-dev/airlock/commit/5e1b9f2e37cb889d6241b8abcccacb6dd2cfd478))
+* scope proxy trust, preserve safe diagnostics and require Ruby 3.3 ([480777c](https://github.com/airlock-dev/airlock/commit/480777c738f965ea70ca24e783770d800fd92ddb))
+
 ## [0.4.2](https://github.com/airlock-dev/airlock/compare/airlock-bot-v0.4.1...airlock-bot-v0.4.2) (2026-12-30)
 
 
