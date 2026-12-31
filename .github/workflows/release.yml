@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   release-please:
     runs-on: ubuntu-latest
@@ -22,6 +25,22 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           manifest-file: .release-please-manifest.json
           config-file: release-please-config.json
+
+      - uses: actions/checkout@v4
+        if: steps.release.outputs.release_created != 'true'
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Credit community pull requests
+        if: steps.release.outputs.release_created != 'true'
+        uses: actions/github-script@v8
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const { updateCredits } = await import(process.env.GITHUB_WORKSPACE + '/scripts/contributor-credits.mjs')
+            await updateCredits(github, context.repo)
 
   publish:
     needs: release-please
@@ -60,7 +79,7 @@ jobs:
       - name: Wait for npm version to become visible
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if curl -fsSL --connect-timeout 10 --max-time 20 "https://registry.npmjs.org/airlock-bot/${VERSION}" >/dev/null 2>&1; then
               echo "airlock-bot@${VERSION} is live on npm"
               sleep 10

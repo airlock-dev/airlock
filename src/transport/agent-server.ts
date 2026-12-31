@@ -188,7 +188,7 @@ export function createAgentServer(deps: AgentServerDeps): Server {
   const uiSupport = (reqCtx: { mcpReq: { envelope?: unknown } }): boolean | undefined =>
     hostSupportsUi(
       isRecord(reqCtx.mcpReq.envelope) ? reqCtx.mcpReq.envelope : undefined,
-      server.getClientCapabilities() as Record<string, unknown> | undefined
+      server.getClientCapabilities()
     );
 
   server.setRequestHandler('tools/list', (_request, reqCtx) => {
@@ -512,6 +512,8 @@ export function createAgentServer(deps: AgentServerDeps): Server {
       meta: {
         mcpRequestMeta: requestMeta,
         ...(downstreamSessionId !== undefined ? { downstreamSessionId } : {}),
+        // Shown to the approver as sent; grants match on the resolved downstreamSessionId.
+        ...(explicit !== undefined ? { agentSuppliedSessionId: explicit } : {}),
         ...(requestHost ? { requestHost } : {}),
       },
       deps: {
@@ -605,6 +607,7 @@ export function createAgentServer(deps: AgentServerDeps): Server {
         agentConfig: getConfig(),
         requestId: reqCtx.mcpReq.id,
         downstreamSessionId,
+        agentSuppliedSessionId: explicit,
         httpReq: reqCtx.http?.req,
         signal: anySignal(deps.signal, reqCtx.mcpReq.signal),
         notify: reqCtx.mcpReq.notify,

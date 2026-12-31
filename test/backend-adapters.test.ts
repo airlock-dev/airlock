@@ -59,7 +59,9 @@ describe('McpBackendAdapter', () => {
       'github',
       'create_pr',
       { repo: 'test' },
-      { agentId: 'a1', authenticatedAgentId: 'a1' }
+      { agentId: 'a1', authenticatedAgentId: 'a1' },
+      undefined,
+      undefined
     );
   });
 
@@ -92,7 +94,9 @@ describe('McpBackendAdapter', () => {
         progressToken: 'progress-1',
         agentId: 'session-agent-1',
         authenticatedAgentId: 'configured-agent',
-      }
+      },
+      undefined,
+      undefined
     );
   });
 
@@ -128,7 +132,9 @@ describe('McpBackendAdapter', () => {
         progressToken: 'progress-1',
         agentId: 'real-agent',
         authenticatedAgentId: 'real-agent',
-      }
+      },
+      undefined,
+      undefined
     );
   });
 
@@ -162,7 +168,9 @@ describe('McpBackendAdapter', () => {
       'messages',
       'get_chat_messages',
       { chat_guid: 'chat-1' },
-      { agentId: 'session-agent-1', authenticatedAgentId: 'configured-agent' }
+      { agentId: 'session-agent-1', authenticatedAgentId: 'configured-agent' },
+      undefined,
+      undefined
     );
 
     await adapter.call({ ...call, meta: { ...call.meta, operatorPreview: true } });
@@ -170,7 +178,9 @@ describe('McpBackendAdapter', () => {
       'messages',
       'get_chat_messages',
       { chat_guid: 'chat-1' },
-      { agentId: 'session-agent-1' }
+      { agentId: 'session-agent-1' },
+      undefined,
+      undefined
     );
   });
 
@@ -195,7 +205,9 @@ describe('McpBackendAdapter', () => {
       'messages',
       'get_chat',
       { chat_guid: 'chat-1' },
-      { agentId: 'preview-ephemeral-1' }
+      { agentId: 'preview-ephemeral-1' },
+      undefined,
+      undefined
     );
   });
 
@@ -219,7 +231,9 @@ describe('McpBackendAdapter', () => {
         chat_guid: 'chat-1',
         message: 'hi',
       },
-      { agentId: 'configured-agent', authenticatedAgentId: 'configured-agent' }
+      { agentId: 'configured-agent', authenticatedAgentId: 'configured-agent' },
+      undefined,
+      undefined
     );
   });
 

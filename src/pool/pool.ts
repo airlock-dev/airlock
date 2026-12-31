@@ -227,14 +227,13 @@ export class ClientPool {
     toolName: string,
     args: Record<string, unknown>,
     requestMeta?: McpRequestMeta,
-    beforeSend?: () => void
+    beforeSend?: () => void,
+    signal?: AbortSignal
   ): Promise<unknown> {
     const client = this.clients.get(mcpId);
     if (!client) throw new Error(`Unknown MCP: ${mcpId}`);
     if (!client.isReady()) throw new Error(`MCP ${mcpId} is not connected`);
-    return beforeSend
-      ? client.callTool(toolName, args, requestMeta, beforeSend)
-      : client.callTool(toolName, args, requestMeta);
+    return client.callTool(toolName, args, requestMeta, beforeSend, signal);
   }
 
   async readResource(mcpId: string, uri: string): Promise<ReadResourceResult> {

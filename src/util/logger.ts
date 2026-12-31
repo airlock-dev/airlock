@@ -34,6 +34,6 @@ function createLogger(): pino.Logger {
 
 export const logger = createLogger();
 
-export function childLogger(component: string) {
-  return logger.child({ component });
+export function childLogger(component: string, bindings?: { serverId: string }) {
+  return logger.child({ component, ...bindings });
 }

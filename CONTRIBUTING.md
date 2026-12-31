@@ -50,8 +50,29 @@ Use `npx prettier --check` with the paths you changed. For documentation changes
 `npm run docs:build`. The [CI workflow](.github/workflows/ci.yml) lists the example configuration checks.
 Some integration tests start local HTTP servers or child processes.
 
+For the OpenClaw bridge, run `npx vitest run test/openclaw-plugin.test.ts` from the root.
+OpenClaw provides the host API. The bridge imports its SDK only for types, so the test
+suite runs without installing the host. To check against a particular SDK, run these
+commands from the root, substituting your host version for `2026.12.25`. The
+`--save-dev` flag tells npm to install the optional peer, while `--no-save` keeps
+the manifest and lockfile unchanged.
+
+```sh
+cd extensions/openclaw
+npm install --no-save --package-lock=false --save-dev --ignore-scripts openclaw@2026.12.25
+../../node_modules/.bin/tsc --noEmit --strict --skipLibCheck --target ES2022 --module NodeNext index.ts
+```
+
 ## Open a pull request
 
 Link the issue, explain the behavior before and after, and list the checks you ran and any failures.
 Call out changes to permissions, approval prompts, data sent upstream, and compatibility.
 For visible changes, include screenshots with synthetic data. See [how we credit contributors](CONTRIBUTORS.md).
+
+## Contributor credit
+
+On pushes to `main`, the release workflow credits the GitHub authors of community
+PRs merged into `main` since the previous gateway release in the open release PR.
+It also refreshes the community list in [CONTRIBUTORS.md](CONTRIBUTORS.md).
+The list excludes the maintainer and bot accounts. Keep acknowledgements for reports,
+testing and other contributions outside the generated markers.

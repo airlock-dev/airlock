@@ -269,8 +269,9 @@ Lists all pending approval requests.
 fields appear only when they apply: `context` (the agent's stated `reason` and `note`),
 `sandbox` (resolved sandbox summary), `tier` / `provider` / `escalated` (the
 grant subject), `plan` (the calls listed in an `airlock/request_approval` plan),
-`batchId` / `batchCode` (notification batch), and `grantOptions` (grant scopes
-this request can be widened into).
+`agentSuppliedSessionId` (the session id the agent sent with an MCP or tools API call: unverified
+and for display only, grants match on Airlock's own session identity), `batchId` / `batchCode`
+(notification batch), and `grantOptions` (grant scopes this request can be widened into).
 
 ### `POST /hitl/confirm/:id`
 
@@ -363,12 +364,14 @@ curl -X POST http://localhost:4113/hitl/deny/550e8400-e29b-41d4-a716-44665544000
 
 Query the audit log. All parameters are optional:
 
-| Parameter | Description                                       |
-| --------- | ------------------------------------------------- |
-| `agent`   | Filter by agent ID                                |
-| `tool`    | Filter by tool name                               |
-| `since`   | ISO 8601 timestamp — only entries after this time |
-| `limit`   | Maximum number of entries to return               |
+| Parameter    | Description                                          |
+| ------------ | ---------------------------------------------------- |
+| `agent`      | Filter by agent ID                                   |
+| `tool`       | Filter by tool name                                  |
+| `since`      | ISO 8601 timestamp — only entries after this time    |
+| `limit`      | Maximum number of entries to return                  |
+| `before`     | Only entries with a smaller `id` (keyset paging)     |
+| `request_id` | Only rows of these calls, comma-separated (1 to 200) |
 
 ```bash
 curl -H "Authorization: Bearer $MANAGEMENT_API_SECRET" \
@@ -401,6 +404,11 @@ enters the pipeline, `dispatched` when it is handed downstream, then a terminal
 `hitl_cancelled`.
 `hitl_code` is the approval code when the call went through approval. `since`
 compares against `ts`.
+
+Entries are always ordered by `id`, newest first. To page through the log, start without `before`,
+then pass the last `id` of each page as `before` for the next one. Every row appears once, even when
+timestamps are equal or out of order. `request_id` returns every row of the given calls, for example
+to show how a call was decided.
 
 ### `GET /events`
 
@@ -599,6 +607,45 @@ not the filtered tool list an agent receives.
   "errors": []
 }
 ```
+
+### `GET /admin/policy`
+
+Returns every tool a provider offers and every alias from `tool_overrides`, with the decision each
+agent gets from its configured rules. The decisions come from the same allowlist engine that handles
+tool calls, so a UI can show what applies without re-implementing pattern precedence.
+
+```json
+{
+  "agents": ["claude-code", "research"],
+  "tools": [
+    {
+      "name": "github/create_pr",
+      "profiles": ["developer"],
+      "agents": {
+        "claude-code": { "decision": "ask", "available": true },
+        "research": { "decision": "none", "available": true }
+      }
+    },
+    {
+      "name": "team/post_message",
+      "profiles": [],
+      "agents": {
+        "claude-code": { "decision": "ask", "alias_of": "slack/post_message", "available": true },
+        "research": { "decision": "allow", "alias_of": "discord/send", "available": false }
+      }
+    }
+  ]
+}
+```
+
+`profiles` lists the profiles whose allow/ask lists cover the name. Everything else is per agent,
+because each agent has its own aliases:
+
+- `decision` is `allow`, `ask`, `deny` where the config forbids a tool the agent would otherwise
+  have, or `none` where it simply has no access. Grants come on top (see `GET /hitl/grants`).
+- `alias_of` is set when the name is an alias for this agent and names the provider tool a call
+  reaches.
+- `available` says whether a provider currently offers that tool.
 
 ### `GET /activity`
 

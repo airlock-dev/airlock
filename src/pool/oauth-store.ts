@@ -8,6 +8,7 @@ import type {
 } from '@modelcontextprotocol/client';
 import { atomicWritePrivateFile } from '../util/atomic-file.js';
 import { setLockAcquiredHook, writerLockFor, type OAuthWriterLock } from './oauth-lock.js';
+import { errorCategory } from '../util/error-category.js';
 import { childLogger } from '../util/logger.js';
 
 const log = childLogger('oauth-store');
@@ -174,10 +175,8 @@ export function sha256(value: string): string {
 
 /** The issuer a stored grant belongs to (explicit field, else the SDK's SEP-2352 stamps). */
 export function grantIssuer(data: PersistedGrant): string | undefined {
-  const stampedTokens = data.tokens as (OAuthTokens & { issuer?: unknown }) | undefined;
-  const stampedClient = data.clientInfo as
-    | (OAuthClientInformationFull & { issuer?: unknown })
-    | undefined;
+  const stampedTokens = data.tokens;
+  const stampedClient = data.clientInfo;
   if (data.issuer) return data.issuer;
   if (typeof stampedTokens?.issuer === 'string') return stampedTokens.issuer;
   if (typeof stampedClient?.issuer === 'string') return stampedClient.issuer;
@@ -401,6 +400,7 @@ export class OAuthGrantStore {
   readonly historyDir: string;
   readonly orphanDir: string;
   readonly validId: boolean;
+  private readonly log: ReturnType<typeof childLogger>;
   private readonly lock: OAuthWriterLock;
   /** Serializes publications so an older snapshot can never be published after a newer one. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -417,6 +417,7 @@ export class OAuthGrantStore {
     this.validId = isValidProviderId(serverId);
     // Verbatim (validated) id everywhere: no encoding, no collisions between providers.
     const safe = this.validId ? serverId : '_invalid_';
+    this.log = childLogger('oauth-store', { serverId: safe });
     this.path = join(dir, `${safe}.json`);
     this.revisionDir = join(dir, REVISION_DIR, safe);
     this.historyDir = join(dir, HISTORY_DIR, safe);
@@ -657,8 +658,8 @@ export class OAuthGrantStore {
         await this.writeMirrorFile(this.path, raw);
       } catch (err) {
         if (opts.required) throw err;
-        log.warn(
-          { serverId: this.serverId, reason: err instanceof Error ? err.message : String(err) },
+        this.log.warn(
+          { category: errorCategory(err) },
           'Could not update the OAuth grant mirror file (the grant revision itself is durable)'
         );
       }
@@ -714,10 +715,7 @@ export class OAuthGrantStore {
         await this.prune();
         return true;
       } catch (err) {
-        log.warn(
-          { serverId: this.serverId, reason: err instanceof Error ? err.message : String(err) },
-          'Could not back up an OAuth grant version'
-        );
+        this.log.warn({ category: errorCategory(err) }, 'Could not back up an OAuth grant version');
         return false;
       }
     });

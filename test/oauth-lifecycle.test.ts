@@ -57,7 +57,10 @@ const {
 } = await import('../src/pool/oauth-lock.js');
 
 type Client = InstanceType<typeof HttpMcpClient>;
-type Internals = { proactiveRefresh(): Promise<void> };
+type Internals = {
+  proactiveRefresh(): Promise<void>;
+  oauthProvider: InstanceType<typeof FileOAuthProvider>;
+};
 
 // ─── Fake OAuth world ────────────────────────────────────────────────────────────────────────────
 
@@ -131,9 +134,9 @@ class FakeOAuthWorld {
       createMcpHandler(() => this.mcpServer(), { legacy: 'stateless', responseMode: 'json' })
     );
     this.server = createServer((req, res) => {
-      void this.route(req, res, mcp).catch((err: unknown) => {
+      void this.route(req, res, mcp).catch(() => {
         if (!res.headersSent) res.writeHead(500);
-        res.end(String(err));
+        res.end('Internal server error');
       });
     });
     await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve));
@@ -622,11 +625,10 @@ describe('OAuth lifecycle — rotation and restarts', () => {
     expect(world.refreshReuseAttempts).toBe(0);
     expect(await callEcho(client)).toMatch(/^ok:/);
     expect(client.getOAuthHealth()).toMatchObject({ state: 'ok', consecutiveFailures: 0 });
-    // History is bounded and private (backups are written after each commit, asynchronously).
-    await vi.waitFor(async () =>
-      expect((await readdir(join(dir, '.history', ID))).length).toBe(HISTORY_LIMIT)
-    );
+    // The directory can reach the limit while a backup is still being renamed or pruned.
+    await (client as unknown as Internals).oauthProvider.store.flushHistory();
     const history = await readdir(join(dir, '.history', ID));
+    expect(history).toHaveLength(HISTORY_LIMIT);
     for (const file of history) {
       expect((await stat(join(dir, '.history', ID, file))).mode & 0o777).toBe(0o600);
     }
@@ -682,6 +684,17 @@ describe('OAuth lifecycle — rotation and restarts', () => {
 });
 
 describe('OAuth lifecycle — transient failures', () => {
+  it('reports a timed-out refresh as ambiguous with a safe timeout category', async () => {
+    await seedGrant();
+    setOAuthRequestTimeout(300);
+    world.failures = ['hang'];
+    expect(await refreshGrant(provider(), world.mcpUrl)).toMatchObject({
+      kind: 'failed',
+      category: 'timeout',
+      ambiguous: true,
+    });
+  });
+
   it('retries 5xx, resets, garbage bodies and timeouts with backoff and never touches the grant', async () => {
     setOAuthRequestTimeout(300);
     await seedGrant();
@@ -794,7 +807,7 @@ describe('OAuth lifecycle — discovery outages', () => {
     world.asMetadataDown = true;
     const before = await readFile(tokenFile(), 'utf-8');
     const outcome = await refreshGrant(provider(), world.mcpUrl);
-    expect(outcome.kind).toBe('failed');
+    expect(outcome).toMatchObject({ kind: 'failed', category: 'http_503' });
     expect(await readFile(tokenFile(), 'utf-8')).toBe(before);
     await expectUsableGrant();
   });
@@ -849,7 +862,7 @@ describe('OAuth lifecycle — issuer change', () => {
     world.issuerPath = '/_clerk';
     world.failures = [503];
     const outcome = await refreshGrant(provider(), world.mcpUrl);
-    expect(outcome).toMatchObject({ kind: 'failed' });
+    expect(outcome).toMatchObject({ kind: 'failed', category: 'server_error' });
     expect(refreshRequests().map((r) => r.endpoint)).toEqual(['/']);
     await expectUsableGrant();
   });
@@ -1307,6 +1320,10 @@ describe('OAuth lifecycle — in-memory state vs disk', () => {
     expect(await callEcho(client)).toMatch(/^ok:/); // the in-memory successor works
 
     mode = 'all-fail';
+    expect(await refreshGrant(p, world.mcpUrl)).toMatchObject({
+      kind: 'failed',
+      category: 'storage_unwritable',
+    });
     const spent = refreshRequests().length;
     await (client as unknown as Internals).proactiveRefresh();
     expect(refreshRequests()).toHaveLength(spent); // not spent: its successor could not be stored

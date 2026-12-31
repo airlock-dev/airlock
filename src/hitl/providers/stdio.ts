@@ -12,7 +12,7 @@ export class StdioHitlProvider implements HitlProvider {
 
   constructor(
     private approvalApi: ApprovalApi,
-    private inputStream: Readable = process.stdin as unknown as Readable
+    private inputStream: Readable = process.stdin
   ) {}
 
   init(): Promise<void> {

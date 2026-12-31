@@ -18,16 +18,20 @@ const mockCallTool = vi.fn().mockResolvedValue({ content: [{ type: 'text', text:
 const mockTransportClose = vi.fn().mockResolvedValue(undefined);
 
 vi.mock('@modelcontextprotocol/client', () => ({
-  Client: vi.fn().mockImplementation(() => ({
-    connect: mockConnect,
-    callTool: mockCallTool,
-  })),
+  Client: vi.fn().mockImplementation(function () {
+    return {
+      connect: mockConnect,
+      callTool: mockCallTool,
+    };
+  }),
 }));
 
 vi.mock('@modelcontextprotocol/client/stdio', () => ({
-  StdioClientTransport: vi.fn().mockImplementation(() => ({
-    close: mockTransportClose,
-  })),
+  StdioClientTransport: vi.fn().mockImplementation(function () {
+    return {
+      close: mockTransportClose,
+    };
+  }),
 }));
 
 function makePool(overrides: Partial<ClientPool> = {}): ClientPool {
@@ -88,7 +92,9 @@ describe('McpBackendAdapter sandbox', () => {
       'github',
       'create_pr',
       { repo: 'test' },
-      { agentId: 'agent1', authenticatedAgentId: 'agent1' }
+      { agentId: 'agent1', authenticatedAgentId: 'agent1' },
+      undefined,
+      undefined
     );
   });
 
@@ -156,11 +162,29 @@ describe('McpBackendAdapter sandbox', () => {
     );
     // Client should connect and call tool
     expect(mockConnect).toHaveBeenCalled();
-    expect(mockCallTool).toHaveBeenCalledWith({
-      name: 'create_pr',
-      arguments: { repo: 'test' },
-      _meta: { agentId: 'agent1', authenticatedAgentId: 'agent1' },
+    expect(mockCallTool).toHaveBeenCalledWith(
+      {
+        name: 'create_pr',
+        arguments: { repo: 'test' },
+        _meta: { agentId: 'agent1', authenticatedAgentId: 'agent1' },
+      },
+      { signal: undefined }
+    );
+  });
+
+  it('passes the cancellation signal to the ephemeral client', async () => {
+    const { McpBackendAdapter } = await import('../src/backend/mcp-adapter.js');
+
+    const { signal } = new AbortController();
+    await new McpBackendAdapter('github', makePool(), stdioConfig).call({
+      tool: 'github/create_pr',
+      args: {},
+      agentId: 'agent1',
+      meta: { sandbox: baseSandbox },
+      signal,
     });
+
+    expect(mockCallTool.mock.calls[0][1].signal).toBe(signal);
   });
 
   it('tears down ephemeral transport after successful call', async () => {
@@ -214,11 +238,14 @@ describe('McpBackendAdapter sandbox', () => {
     });
 
     // The tool name passed to MCP client should have the prefix stripped
-    expect(mockCallTool).toHaveBeenCalledWith({
-      name: 'deep/tool_name',
-      arguments: { x: 1 },
-      _meta: { agentId: 'agent1', authenticatedAgentId: 'agent1' },
-    });
+    expect(mockCallTool).toHaveBeenCalledWith(
+      {
+        name: 'deep/tool_name',
+        arguments: { x: 1 },
+        _meta: { agentId: 'agent1', authenticatedAgentId: 'agent1' },
+      },
+      { signal: undefined }
+    );
   });
 
   it('stamps ephemeral sandboxed calls with downstream agent metadata', async () => {
@@ -238,15 +265,18 @@ describe('McpBackendAdapter sandbox', () => {
       },
     });
 
-    expect(mockCallTool).toHaveBeenCalledWith({
-      name: 'get_chat_messages',
-      arguments: { chat_guid: 'chat-1' },
-      _meta: {
-        progressToken: 'progress-1',
-        agentId: 'session-agent-1',
-        authenticatedAgentId: 'agent1',
+    expect(mockCallTool).toHaveBeenCalledWith(
+      {
+        name: 'get_chat_messages',
+        arguments: { chat_guid: 'chat-1' },
+        _meta: {
+          progressToken: 'progress-1',
+          agentId: 'session-agent-1',
+          authenticatedAgentId: 'agent1',
+        },
       },
-    });
+      { signal: undefined }
+    );
   });
 
   it('overwrites forged identity fields in ephemeral sandboxed calls', async () => {
@@ -269,15 +299,18 @@ describe('McpBackendAdapter sandbox', () => {
       },
     });
 
-    expect(mockCallTool).toHaveBeenCalledWith({
-      name: 'get_chat_messages',
-      arguments: { chat_guid: 'chat-1' },
-      _meta: {
-        progressToken: 'progress-1',
-        agentId: 'agent1',
-        authenticatedAgentId: 'agent1',
+    expect(mockCallTool).toHaveBeenCalledWith(
+      {
+        name: 'get_chat_messages',
+        arguments: { chat_guid: 'chat-1' },
+        _meta: {
+          progressToken: 'progress-1',
+          agentId: 'agent1',
+          authenticatedAgentId: 'agent1',
+        },
       },
-    });
+      { signal: undefined }
+    );
   });
 
   it('drops agent-supplied request metadata in ephemeral sandboxed calls with forward_meta: false', async () => {
@@ -299,11 +332,14 @@ describe('McpBackendAdapter sandbox', () => {
       },
     });
 
-    expect(mockCallTool).toHaveBeenCalledWith({
-      name: 'get_chat_messages',
-      arguments: { chat_guid: 'chat-1' },
-      _meta: { agentId: 'session-agent-1', authenticatedAgentId: 'agent1' },
-    });
+    expect(mockCallTool).toHaveBeenCalledWith(
+      {
+        name: 'get_chat_messages',
+        arguments: { chat_guid: 'chat-1' },
+        _meta: { agentId: 'session-agent-1', authenticatedAgentId: 'agent1' },
+      },
+      { signal: undefined }
+    );
   });
 
   it('does not use ephemeral spawn for SSE servers even with sandbox', async () => {

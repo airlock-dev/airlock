@@ -4,6 +4,14 @@ Airlock is maintained by [Charles Bine](https://github.com/charlesbine).
 The [GitHub contributors graph](https://github.com/airlock-dev/airlock/graphs/contributors)
 tracks merged code and documentation contributions.
 
+## Community pull requests
+
+<!-- contributors:start -->
+
+- [@phischdev](https://github.com/phischdev)
+
+<!-- contributors:end -->
+
 ## Reports and testing
 
 - [@phischdev](https://github.com/phischdev) reproduced [duplicate tool execution during session recovery](https://github.com/airlock-dev/airlock/issues/217)

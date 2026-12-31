@@ -596,6 +596,7 @@ describe('End-to-end MCP Events gateway (poll + push + revocation)', () => {
       hitlProvider: provider,
       auditLogger,
       eventService,
+      resolveSessionId: (id) => `resolved-${id}`,
     });
     const [downClientTx, downServerTx] = InMemoryTransport.createLinkedPair();
     await connectAgentServer(agentServer, downServerTx);
@@ -804,6 +805,27 @@ describe('End-to-end MCP Events gateway (poll + push + revocation)', () => {
     expect(pending2).toHaveLength(1);
     h.hitlEngine.denyByCode(pending2[0].code, 'forged');
     await expect(forgedPoll).rejects.toMatchObject({ code: EVENTS_ERROR_CODES.Forbidden });
+  });
+
+  it('shows the agent-supplied session id on an event approval', async () => {
+    const h = await buildHarness({
+      agentConfig: makeAgentConfig({
+        events: { allow: [], ask: ['pagerduty/incident.created'], deny: [] },
+      }),
+      events: [incidentDescriptor],
+      pollEventsQueue: [[]],
+    });
+    const poll = h.downstreamClient.pollEvents({
+      name: 'pagerduty/incident.created',
+      arguments: { severity: 'P1' },
+      cursor: null,
+      _meta: { 'dev.airlock/session': 'chat-7' },
+    });
+    await vi.waitFor(() => expect(h.hitlEngine.getPending()).toHaveLength(1));
+    const [request] = h.hitlEngine.getPending();
+    expect(request.agentSuppliedSessionId).toBe('chat-7');
+    h.hitlEngine.approve(request.id);
+    await poll;
   });
 
   it.each([

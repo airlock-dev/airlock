@@ -72,6 +72,11 @@ export interface ApprovalSubject {
   sessionId?: string;
   risk?: import('../risk.js').Risk;
   /**
+   * The session id as the agent sent it, for display to the approver only. The agent can claim any
+   * value, so grants match on the resolved {@link sessionId} instead.
+   */
+  agentSuppliedSessionId?: string;
+  /**
    * True when something other than the allowlist demanded approval (a detector, command policy,
    * exec policy). Broad grants never cover escalated calls. Only the exact `call` grant of an async
    * approval or a plan does; one an operator widened from an unflagged approval does not.

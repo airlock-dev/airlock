@@ -23,7 +23,7 @@ let nextCallToolImpl: ((req: unknown, opts?: unknown) => Promise<unknown>) | und
 // UnauthorizedError, ...) and override only the two symbols HttpMcpClient constructs.
 vi.mock('@modelcontextprotocol/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@modelcontextprotocol/client')>()),
-  StreamableHTTPClientTransport: vi.fn().mockImplementation((_url, opts) => {
+  StreamableHTTPClientTransport: vi.fn().mockImplementation(function (_url, opts) {
     transportOptions.push(opts ?? {});
     return {
       sessionId: 'stale-id',
@@ -33,7 +33,7 @@ vi.mock('@modelcontextprotocol/client', async (importOriginal) => ({
       terminateSession: vi.fn().mockResolvedValue(undefined),
     };
   }),
-  Client: vi.fn().mockImplementation((_info, opts) => {
+  Client: vi.fn().mockImplementation(function (_info, opts) {
     clientOptions.push(opts ?? {});
     const connect = vi.fn().mockImplementation(() => {
       const impl = nextConnectImpl;
@@ -59,12 +59,14 @@ vi.mock('@modelcontextprotocol/client', async (importOriginal) => ({
 let getToken: ReturnType<typeof vi.fn>;
 let lastAuthFailure: string | undefined;
 vi.mock('../src/pool/client-credentials.js', () => ({
-  ClientCredentialsTokenSource: vi.fn().mockImplementation(() => ({
-    getToken: (force?: boolean) => getToken(force),
-    get lastAuthFailure() {
-      return lastAuthFailure;
-    },
-  })),
+  ClientCredentialsTokenSource: vi.fn().mockImplementation(function () {
+    return {
+      getToken: (force?: boolean) => getToken(force),
+      get lastAuthFailure() {
+        return lastAuthFailure;
+      },
+    };
+  }),
 }));
 
 const { HttpMcpClient } = await import('../src/pool/http-client.js');

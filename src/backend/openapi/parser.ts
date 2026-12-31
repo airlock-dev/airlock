@@ -207,14 +207,14 @@ export async function parseOpenApiSpec(
         if (param.in === 'path') {
           pathParams.push(param.name);
           properties[param.name] = {
-            ...schemaToJsonSchema(param.schema as OpenAPIV3.SchemaObject),
+            ...schemaToJsonSchema(param.schema),
             description: param.description,
           };
           required.push(param.name);
         } else if (param.in === 'query') {
           queryParams.push(param.name);
           properties[param.name] = {
-            ...schemaToJsonSchema(param.schema as OpenAPIV3.SchemaObject),
+            ...schemaToJsonSchema(param.schema),
             description: param.description,
           };
           if (param.required) required.push(param.name);
@@ -243,7 +243,7 @@ export async function parseOpenApiSpec(
             const bodySchema = jsonContent.schema as OpenAPIV3.SchemaObject;
             if (bodySchema.type === 'object' && bodySchema.properties) {
               for (const [propName, propSchema] of Object.entries(bodySchema.properties)) {
-                properties[propName] = schemaToJsonSchema(propSchema as OpenAPIV3.SchemaObject);
+                properties[propName] = schemaToJsonSchema(propSchema);
               }
               if (bodySchema.required) {
                 required.push(...bodySchema.required);

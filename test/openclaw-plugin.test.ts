@@ -306,7 +306,8 @@ describe('airlock-bridge OpenClaw plugin', () => {
         'github/list_prs',
         { repo: 'airlock' },
         'openclaw',
-        expect.objectContaining({ downstreamSessionId: expect.stringMatching(/^openclaw:/) })
+        expect.objectContaining({ downstreamSessionId: expect.stringMatching(/^openclaw:/) }),
+        expect.any(AbortSignal)
       );
     });
 

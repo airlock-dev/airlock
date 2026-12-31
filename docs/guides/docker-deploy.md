@@ -45,6 +45,10 @@ enabled.
 
 The loopback port bindings are intentional. Put a TLS/authenticated reverse proxy
 on the host, or change the bindings only for a trusted private network.
+To keep clients from sharing one HTTP rate limit, configure the proxy to overwrite
+`X-Forwarded-For` with the client IP and set [`server.trusted_proxies`](/reference/config#server)
+to the proxy IP as seen by Airlock. Only trust an address if other clients cannot
+connect through it directly.
 
 This single-container mode is convenient for local use. For VPS deployments where
 you want the MCP-facing gateway to have read-only config, use split mode.
