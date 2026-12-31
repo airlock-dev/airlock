@@ -62,8 +62,8 @@ export interface ApprovalApi {
   ): { status: string; reviewToken: string; delayMs: number } | undefined;
   approve(id: string, options?: ApproveOptions): void;
   deny(id: string, reason?: string): void;
-  approveByCode(code: string, options?: ApproveOptions): void;
-  denyByCode(code: string, reason?: string): void;
+  approveByCode(code: string, options?: ApproveOptions): unknown;
+  denyByCode(code: string, reason?: string): boolean;
   listGrants?(agentId?: string): Grant[];
   revokeGrant?(id: string): boolean;
 }

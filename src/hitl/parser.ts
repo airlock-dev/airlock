@@ -78,21 +78,22 @@ export function applyApprovalCommand(
   api: ApprovalApi,
   parsed: ParsedApproval,
   onRestricted?: (err: unknown) => void
-): void {
+): boolean {
   if (parsed.type === 'deny') {
-    api.denyByCode(parsed.code, parsed.reason);
-    return;
+    return api.denyByCode(parsed.code, parsed.reason);
   }
   try {
-    if (parsed.grant) api.approveByCode(parsed.code, { grant: parsed.grant });
-    else api.approveByCode(parsed.code);
+    const outcome = parsed.grant
+      ? api.approveByCode(parsed.code, { grant: parsed.grant })
+      : api.approveByCode(parsed.code);
+    return outcome !== undefined;
   } catch (err) {
     if (err instanceof ResultReviewRequiredError) {
       onRestricted?.(err);
-      return;
+      return false;
     }
     if (!parsed.grant) throw err;
     onRestricted?.(err);
-    api.approveByCode(parsed.code);
+    return api.approveByCode(parsed.code) !== undefined;
   }
 }

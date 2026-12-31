@@ -528,6 +528,7 @@ export const ToolUploadArgConfig = z
       .object({
         mode: z.literal('path'),
         path_prefix: z.string().min(1).optional(),
+        require_staged: z.boolean().optional(),
       })
       .strict(),
     z

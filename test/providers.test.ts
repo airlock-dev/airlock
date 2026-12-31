@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter, Readable } from 'stream';
 import { StdioHitlProvider } from '../src/hitl/providers/stdio.js';
 import { TelegramHitlProvider } from '../src/hitl/providers/telegram.js';
+import { formatBatch } from '../src/hitl/formatter.js';
 import { parseApprovalCommand } from '../src/hitl/parser.js';
 import type { ApprovalApi, HitlNotification } from '../src/hitl/providers/types.js';
 
@@ -184,6 +185,169 @@ describe('TelegramHitlProvider', () => {
     expect(body.chat_id).toBe('12345');
     expect(body.text).toContain('TG1234');
     await provider.stop();
+  });
+
+  it('sends long approval details in full and places buttons on the final part', async () => {
+    const fetch = makeFetchWithUpdates([]);
+    vi.stubGlobal('fetch', fetch);
+    const provider = makeTelegramProvider();
+    const request = makeNotification({
+      code: 'TG1234',
+      tool: 'mail/mail_send_email',
+      args: { attachments: Array.from({ length: 10 }, (_, i) => `${i}-${'📎'.repeat(240)}.pdf`) },
+    });
+    await provider.notify([request]);
+    const bodies = fetch.mock.calls.map((call) => JSON.parse(call[1].body));
+    expect(bodies.length).toBeGreaterThan(1);
+    expect(bodies.every((body) => body.text.length <= 4096)).toBe(true);
+    expect(bodies.slice(0, -1).every((body) => !body.reply_markup)).toBe(true);
+    expect(bodies.at(-1).reply_markup).toBeDefined();
+    expect(bodies.map((body) => body.text.replace(/^\[TG1234 \d+\/\d+\]\n/, '')).join('')).toBe(
+      formatBatch([request], { fullArgs: true })
+    );
+  });
+
+  it('does not send later parts or approval buttons when a part fails', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+    vi.stubGlobal('fetch', fetch);
+    const provider = makeTelegramProvider();
+    await provider.notify([makeNotification({ args: { files: ['x'.repeat(8000)] } })]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetch.mock.calls[0][1].body).reply_markup).toBeUndefined();
+  });
+
+  it('serializes simultaneous notifications and blocks approvals until delivery completes', async () => {
+    let releaseFirst!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let calls = 0;
+    const fetch = vi.fn().mockImplementation(async () => {
+      calls++;
+      if (calls === 1) await gate;
+      return { ok: true, status: 200 };
+    });
+    vi.stubGlobal('fetch', fetch);
+    const api = makeApprovalApi();
+    const provider = makeTelegramProvider(api);
+    const requestA = makeNotification({ code: 'AAA111', args: { files: ['a'.repeat(8000)] } });
+    const requestB = makeNotification({ code: 'BBB222', args: { files: ['b'.repeat(8000)] } });
+    const a = provider.notify([requestA]);
+    const b = provider.notify([requestB]);
+    await Promise.resolve();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const handle = provider as unknown as { handleUpdate: (update: unknown) => Promise<void> };
+    await handle.handleUpdate({ message: { chat: { id: 12345 }, text: 'approve AAA111' } });
+    expect(api.approveByCode).not.toHaveBeenCalled();
+    releaseFirst();
+    await Promise.all([a, b]);
+    const bodies = fetch.mock.calls.map((call) => JSON.parse(call[1].body));
+    const ids = bodies.map((body) => body.text.match(/^\[(AAA111|BBB222) /)?.[1]);
+    expect(ids).toEqual([
+      ...ids.filter((id) => id === 'AAA111'),
+      ...ids.filter((id) => id === 'BBB222'),
+    ]);
+    expect(ids.filter((id) => id === 'AAA111').length).toBeGreaterThan(1);
+    expect(ids.filter((id) => id === 'BBB222').length).toBeGreaterThan(1);
+    await handle.handleUpdate({ message: { chat: { id: 12345 }, text: 'approve AAA111' } });
+    expect(api.approveByCode).toHaveBeenCalledWith('AAA111');
+  });
+
+  it('blocks manual batch approval after incomplete delivery', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+    vi.stubGlobal('fetch', fetch);
+    const api = makeApprovalApi();
+    const provider = makeTelegramProvider(api);
+    await provider.notify([
+      makeNotification({
+        code: 'AAA111',
+        batchCode: 'BAT123',
+        args: { files: ['x'.repeat(8000)] },
+      }),
+      makeNotification({ code: 'BBB222', batchCode: 'BAT123' }),
+    ]);
+    const handle = provider as unknown as { handleUpdate: (update: unknown) => Promise<void> };
+    await handle.handleUpdate({ message: { chat: { id: 12345 }, text: 'approve all BAT123' } });
+    expect(api.approveByCode).not.toHaveBeenCalled();
+  });
+
+  it('limits grants to one call while any Telegram notification is incomplete', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 500 })
+      .mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal('fetch', fetch);
+    const api = makeApprovalApi();
+    const provider = makeTelegramProvider(api);
+    await provider.notify([makeNotification({ code: 'AAA111' })]);
+    await provider.notify([makeNotification({ code: 'BBB222' })]);
+    const handle = provider as unknown as { handleUpdate: (update: unknown) => Promise<void> };
+    await handle.handleUpdate({
+      message: { chat: { id: 12345 }, text: 'approve BBB222 2m provider' },
+    });
+    expect(api.approveByCode).toHaveBeenCalledWith('BBB222');
+  });
+
+  it('clears a failed notification after successful denial so later grants can proceed', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 500 })
+      .mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal('fetch', fetch);
+    const api = makeApprovalApi();
+    api.denyByCode.mockReturnValue(true);
+    const provider = makeTelegramProvider(api);
+    await provider.notify([makeNotification({ code: 'AAA111', timeoutMs: 0 })]);
+    const handle = provider as unknown as { handleUpdate: (update: unknown) => Promise<void> };
+    await handle.handleUpdate({ message: { chat: { id: 12345 }, text: 'deny AAA111' } });
+    await provider.notify([makeNotification({ code: 'BBB222' })]);
+    await handle.handleUpdate({
+      message: { chat: { id: 12345 }, text: 'approve BBB222 2m provider' },
+    });
+    expect(api.approveByCode).toHaveBeenCalledWith('BBB222', {
+      grant: { scope: 'provider', durationMs: 120000 },
+    });
+  });
+
+  it('continues the queue when an earlier send times out', async () => {
+    const abort = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(abort.signal);
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce(
+        (_url, options) =>
+          new Promise((_resolve, reject) => {
+            options.signal.addEventListener('abort', () => reject(new Error('timeout')));
+          })
+      )
+      .mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal('fetch', fetch);
+    const provider = makeTelegramProvider();
+    const first = provider.notify([makeNotification({ code: 'AAA111' })]);
+    const second = provider.notify([makeNotification({ code: 'BBB222' })]);
+    await Promise.resolve();
+    abort.abort();
+    await expect(first).rejects.toThrow('timeout');
+    await second;
+    expect(fetch).toHaveBeenCalledTimes(2);
+    timeout.mockRestore();
+  });
+
+  it('blocks approval and reports a request too large to display', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal('fetch', fetch);
+    const api = makeApprovalApi();
+    const provider = makeTelegramProvider(api);
+    await provider.notify([
+      makeNotification({ code: 'AAA111', args: { body: 'x'.repeat(80000) } }),
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetch.mock.calls[0][1].body).text).toContain(
+      'could not be displayed in full'
+    );
+    const handle = provider as unknown as { handleUpdate: (update: unknown) => Promise<void> };
+    await handle.handleUpdate({ message: { chat: { id: 12345 }, text: 'approve AAA111' } });
+    expect(api.approveByCode).not.toHaveBeenCalled();
   });
 
   it('calls approve when polling returns approve message', async () => {

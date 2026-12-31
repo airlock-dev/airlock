@@ -47,11 +47,17 @@ describe('formatNotification()', () => {
     expect(out).toContain('"My PR"');
   });
 
-  it('truncates string args longer than 200 chars', () => {
+  it('truncates string args longer than 200 chars by default', () => {
     const longStr = 'x'.repeat(250);
     const out = formatNotification(makeReq({ args: { body: longStr } }));
     expect(out).toContain('(truncated)');
-    expect(out).not.toContain('x'.repeat(250));
+    expect(out).not.toContain(longStr);
+  });
+
+  it('preserves long string args when fullArgs is requested', () => {
+    const longStr = 'x'.repeat(250);
+    const out = formatNotification(makeReq({ args: { body: longStr } }), { fullArgs: true });
+    expect(out).toContain(longStr);
   });
 
   it('renders non-string args as JSON', () => {

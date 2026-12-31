@@ -115,6 +115,15 @@ agents:
           url: url
 ```
 
+For a `path` mapping, set `require_staged: true` to reject ordinary paths in that argument. This also applies to array entries and approval plans. Use this when the downstream MCP server reads files from the same container as Airlock; otherwise it may be able to read unrelated files accessible to that process. For example:
+
+```yaml
+tool_overrides:
+  mail/mail_send_email:
+    uploads:
+      attachments: { mode: path, require_staged: true }
+```
+
 ### 2. Zero-config self-describing suffixes
 
 On any MCP tool without a `tool_overrides.<tool>.uploads` mapping, an agent can append a delivery mode suffix directly to the handle:
