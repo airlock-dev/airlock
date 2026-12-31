@@ -263,4 +263,19 @@ describe('ClientPool.reload', () => {
     await vi.waitFor(() => expect(modes).toEqual(['auto', 'legacy', 'legacy']));
     expect(stop).toHaveBeenCalledTimes(2);
   });
+
+  it('does not reconnect when only forward_meta changes', async () => {
+    const connect = vi.spyOn(HttpMcpClient.prototype, 'connect').mockResolvedValue();
+    const stop = vi.spyOn(HttpMcpClient.prototype, 'stop').mockResolvedValue();
+    const svc = { type: 'http', url: 'http://127.0.0.1:1/mcp' };
+    const pool = new ClientPool({ svc: McpServerConfig.parse(svc) }, { healthCheck: false });
+    await pool.initialize();
+
+    for (const forward_meta of [false, true]) {
+      const next = { svc: McpServerConfig.parse({ ...svc, forward_meta }) };
+      expect(await pool.reload(next)).toEqual([]);
+    }
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+  });
 });
