@@ -225,7 +225,7 @@ describe('McpBackendAdapter sandbox', () => {
     const { McpBackendAdapter } = await import('../src/backend/mcp-adapter.js');
 
     const pool = makePool();
-    const adapter = new McpBackendAdapter('messages', pool, stdioConfig);
+    const adapter = new McpBackendAdapter('messages', pool, { ...stdioConfig, forward_meta: true });
 
     await adapter.call({
       tool: 'messages/get_chat_messages',
@@ -253,7 +253,7 @@ describe('McpBackendAdapter sandbox', () => {
     const { McpBackendAdapter } = await import('../src/backend/mcp-adapter.js');
 
     const pool = makePool();
-    const adapter = new McpBackendAdapter('messages', pool, stdioConfig);
+    const adapter = new McpBackendAdapter('messages', pool, { ...stdioConfig, forward_meta: true });
 
     await adapter.call({
       tool: 'messages/get_chat_messages',
@@ -277,6 +277,32 @@ describe('McpBackendAdapter sandbox', () => {
         agentId: 'agent1',
         authenticatedAgentId: 'agent1',
       },
+    });
+  });
+
+  it('drops agent-supplied request metadata in ephemeral sandboxed calls with forward_meta: false', async () => {
+    const { McpBackendAdapter } = await import('../src/backend/mcp-adapter.js');
+
+    const adapter = new McpBackendAdapter('messages', makePool(), {
+      ...stdioConfig,
+      forward_meta: false,
+    });
+
+    await adapter.call({
+      tool: 'messages/get_chat_messages',
+      args: { chat_guid: 'chat-1' },
+      agentId: 'agent1',
+      meta: {
+        sandbox: baseSandbox,
+        downstreamSessionId: 'session-agent-1',
+        mcpRequestMeta: { progressToken: 'progress-1', 'vendor.example/override': true },
+      },
+    });
+
+    expect(mockCallTool).toHaveBeenCalledWith({
+      name: 'get_chat_messages',
+      arguments: { chat_guid: 'chat-1' },
+      _meta: { agentId: 'session-agent-1', authenticatedAgentId: 'agent1' },
     });
   });
 

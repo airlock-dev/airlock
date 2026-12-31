@@ -112,7 +112,10 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         if !lines.isEmpty {
             content.body = lines.joined(separator: "\n")
         }
-        if request.isResultReview {
+        if request.risk?.confirm == true {
+            content.categoryIdentifier = "AIRLOCK_REVIEW_ONLY"
+            content.title = (request.risk?.level.uppercased() ?? "") + " RISK · " + request.tool
+        } else if request.isResultReview {
             content.categoryIdentifier = Constants.NotificationCategory.resultReview
         } else {
             content.categoryIdentifier = request.escalated || request.isPlan || request.isUserQuestion

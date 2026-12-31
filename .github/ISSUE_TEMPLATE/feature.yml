@@ -1,0 +1,20 @@
+name: Feature request
+description: Propose a workflow or improvement.
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What are you trying to do?
+      description: Describe the current limitation without including sensitive information.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What is the smallest change that would help?
+    validations:
+      required: true
+  - type: textarea
+    id: permissions
+    attributes:
+      label: Would this change permissions, approvals, or what data leaves the gateway?

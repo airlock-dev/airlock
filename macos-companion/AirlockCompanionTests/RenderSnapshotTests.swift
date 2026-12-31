@@ -46,6 +46,65 @@ final class RenderSnapshotTests: XCTestCase {
         }), to: "\(dir)/mac-result.png", height: 620)
     }
 
+    func testRenderMultipartApprovalSummary() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["AIRLOCK_RENDER_DIR"] else {
+            throw XCTSkip("AIRLOCK_RENDER_DIR not set")
+        }
+        let request = ApprovalRequest(
+            id: "multipart-fixture",
+            code: "PREVIEW1",
+            agentId: "assistant",
+            tool: "messages/send_multipart",
+            args: [
+                "to": .string("recipient@example.test"),
+                "parts": .array([
+                    .object(["text": .string("Here’s the itinerary for our trip. I included the train times.")]),
+                    .object([
+                        "data_base64": .string(String(repeating: "VEVTVA==", count: 2_000)),
+                        "filename": .string("itinerary.pdf"),
+                        "mime_type": .string("application/pdf"),
+                    ]),
+                ]),
+            ],
+            timeoutMs: 0
+        )
+        try await render(
+            RequestCardView(request: request, onShowDetails: {}, onApprove: {}, onDeny: {}),
+            to: "\(dir)/mac-multipart-summary.png"
+        )
+    }
+
+    func testRenderArgumentColumns() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["AIRLOCK_RENDER_DIR"] else {
+            throw XCTSkip("AIRLOCK_RENDER_DIR not set")
+        }
+        var request = ApprovalRequest(
+            id: "columns", code: "COLUMNS1", agentId: "researcher", tool: "mail/send",
+            args: ["body": .string(String(repeating: "W", count: 100) + " END")], timeoutMs: 0
+        )
+        // Below the character budget, but wide enough to require Show more.
+        try await render(
+            RequestCardView(request: request, onShowDetails: {}, onApprove: {}, onDeny: {}),
+            to: "\(dir)/mac-wrapped-value.png"
+        )
+        request = ApprovalRequest(
+            id: "plan", code: "PLAN1234", agentId: "researcher", tool: "plan", args: [:], timeoutMs: 0
+        )
+        request.kind = "plan"
+        request.plan = [
+            PlanEntry(tool: "mail/send", args: [
+                "to": .string("reader@example.test"), "subject": .string("Trip"),
+                "body": .string("Hello"), "extra": .string("Fourth field"),
+            ]),
+            PlanEntry(tool: "files/upload", args: ["path": .string("/tmp/demo"), "data_base64": .string("QUJD")]),
+            PlanEntry(tool: "system/status"),
+        ]
+        try await render(
+            RequestCardView(request: request, onShowDetails: {}, onApprove: {}, onDeny: {}),
+            to: "\(dir)/mac-plan-columns.png"
+        )
+    }
+
     private func detail(_ request: ApprovalRequest, loadPreview: ((String) async throws -> ApprovalPreview)? = nil) -> some View {
         RequestDetailView(
             request: request,

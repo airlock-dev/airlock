@@ -33,7 +33,7 @@ export function tierCovers(grantTier: ToolTier, toolTier: ToolTier): boolean {
 /** What a grant covers. */
 export type GrantScope =
   /** One exact call: tool + canonical args fingerprint. Created by plans and async approvals. */
-  | { kind: 'call'; tool: string; fingerprint: string }
+  | { kind: 'call'; tool: string; fingerprint: string; risk?: string }
   /** Any call to one tool. */
   | { kind: 'tool'; tool: string }
   /** Any tool at or below a safety tier, optionally limited to one provider. */
@@ -70,6 +70,7 @@ export interface ApprovalSubject {
   provider: string;
   tier: ToolTier;
   sessionId?: string;
+  risk?: import('../risk.js').Risk;
   /**
    * True when something other than the allowlist demanded approval (a detector, command policy,
    * exec policy). Broad grants never cover escalated calls; only an exact `call` grant does,
@@ -241,6 +242,24 @@ export class GrantStore {
     return true;
   }
 
+  // An allowed retry can skip consume() altogether. Retire a superseded decision
+  // before dispatch so restoring the earlier labels cannot spend it a second time.
+  retireChangedRetries(agentId: string, fingerprint: string, risk: ApprovalSubject['risk']): void {
+    // Another gateway process may have approved this exact call since our last lookup.
+    if (this.persistence?.getActiveGrants) this.load();
+    const assessment = JSON.stringify(risk);
+    for (const grant of this.list(agentId)) {
+      const scope = grant.scope;
+      if (
+        grant.source === 'async' &&
+        scope.kind === 'call' &&
+        scope.fingerprint === fingerprint &&
+        scope.risk !== assessment
+      )
+        this.revoke(grant.id);
+    }
+  }
+
   /** Find the best grant covering a subject without consuming it. */
   find(subject: ApprovalSubject, onlyIds?: Set<string>): Grant | undefined {
     this.prune();
@@ -311,6 +330,12 @@ export class GrantStore {
 
     const scope = grant.scope;
     if (scope.kind === 'call') {
+      if (
+        subject.risk &&
+        subject.escalated &&
+        (grant.source !== 'async' || scope.risk !== JSON.stringify(subject.risk))
+      )
+        return false;
       if (subject.detectorEscalated && grant.source === 'plan') return false;
       return scope.tool === subject.tool && scope.fingerprint === subject.fingerprint;
     }
