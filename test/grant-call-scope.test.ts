@@ -86,6 +86,8 @@ describe('exact-call grants', () => {
       tool: 'tv/install',
       fingerprint: same.fingerprint,
     });
+    expect(out?.grant?.label).toBe('tv/install with the same arguments for 15m');
+    expect(e.consumeGrant(same)).toBeDefined();
     expect(e.consumeGrant(same)).toBeDefined();
     expect(e.consumeGrant(subject({ apk: 'b.apk' }))).toBeUndefined();
   });

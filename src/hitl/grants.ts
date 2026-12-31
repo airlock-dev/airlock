@@ -386,7 +386,7 @@ export class GrantStore {
 export function describeScope(scope: GrantScope): string {
   switch (scope.kind) {
     case 'call':
-      return `one ${scope.tool} call`;
+      return `${scope.tool} with the same arguments`;
     case 'tool':
       return scope.tool;
     case 'tier':
