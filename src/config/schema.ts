@@ -1,6 +1,7 @@
 import { homedir } from 'os';
 import { isAbsolute } from 'path';
 import { z } from 'zod';
+import { riskRules, riskOptions } from '../risk.js';
 
 // Env var substitution helper
 let resolveEnvVars = true;
@@ -98,6 +99,16 @@ const McpAppsFields = {
   mcp_apps: z.boolean().optional(),
 };
 
+/**
+ * Whether the `_meta` an agent puts on a tool call is forwarded to this provider. `_meta` is not part
+ * of the arguments an operator approves and is not written to the audit log, so `false` withholds it
+ * from providers that act on it. Keys Airlock or the MCP SDK sets itself are still sent.
+ * Forwarding requires explicit opt-in.
+ */
+const ForwardMetaFields = {
+  forward_meta: z.boolean().optional(),
+};
+
 const CredentialProbeFields = {
   credential_probe: CredentialProbeConfig.optional(),
 };
@@ -152,6 +163,7 @@ export const McpServerConfig = z.discriminatedUnion('type', [
       ...ProviderInstructionsFields,
       ...CredentialProbeFields,
       ...McpAppsFields,
+      ...ForwardMetaFields,
     })
     .strict(),
   z
@@ -163,6 +175,7 @@ export const McpServerConfig = z.discriminatedUnion('type', [
       ...ProviderInstructionsFields,
       ...CredentialProbeFields,
       ...McpAppsFields,
+      ...ForwardMetaFields,
     })
     .strict(),
   z
@@ -211,6 +224,7 @@ export const McpServerConfig = z.discriminatedUnion('type', [
       ...ProviderInstructionsFields,
       ...CredentialProbeFields,
       ...McpAppsFields,
+      ...ForwardMetaFields,
     })
     .strict(),
 ]);
@@ -852,6 +866,7 @@ export const AgentConfig = z
     deny: z.array(z.string()).default([]),
     events: AgentEventsConfig.optional(),
     tool_catalog: ToolCatalogConfig.optional(),
+    risk: riskRules.optional(),
     tool_overrides: ToolOverrides,
     arg_policy: ToolArgPolicyConfig.optional(),
     arg_scope: ArgScopeConfig.optional(),
@@ -869,6 +884,7 @@ export const AgentConfig = z
     limits: LimitsConfig.optional(),
     // Overrides `approvals.mode` for this agent. `async` returns "approval pending" immediately
     // instead of holding the tool call open, for clients that time out long calls.
+    risk_options: riskOptions.optional(),
     approval_mode: z.enum(['sync', 'async']).optional(),
   })
   .strict();
@@ -884,6 +900,7 @@ export const ProfileConfig = z
     tool_catalog: ToolCatalogConfig.optional(),
     // Composes through `extends` alongside the permission lists, so a profile that grants a
     // provider's tools can also carry the notes an agent needs to use them correctly.
+    risk: riskRules.optional(),
     tool_overrides: ToolOverrides,
     arg_policy: ToolArgPolicyConfig.optional(),
     arg_scope: ArgScopeConfig.optional(),
@@ -1201,6 +1218,8 @@ export const CliCommandConfig = z
     description: z.string().optional(),
     params: z.record(z.string(), CliParamConfig).prefault({}),
     cwd: PathString.optional(),
+    /** Extra environment for this command, merged over the CLI-level `env`. */
+    env: z.record(z.string(), EnvString).optional(),
     timeout: z.number().default(30),
   })
   .strict();
@@ -1211,6 +1230,14 @@ export const CliConfig = z
     discovered: PathString.optional(),
     shell: PathString.optional(),
     cwd: PathString.optional(),
+    /** Extra environment for every command of this CLI, discovered ones included. */
+    env: z.record(z.string(), EnvString).optional(),
+    /**
+     * Whether commands inherit the gateway's whole environment, including the variables that hold
+     * its own secrets. `false` gives them the safe allowlist stdio providers get, plus `env`. Set
+     * per CLI only, so a discovered command file cannot turn inheritance back on.
+     */
+    inherit_env: z.boolean().default(false),
     max_output_bytes: z.number().default(30_000),
     commands: z.record(z.string(), CliCommandConfig).prefault({}),
   })

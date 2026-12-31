@@ -1,0 +1,28 @@
+name: Bug report
+description: Report unexpected behavior with a minimal reproduction.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Report suspected vulnerabilities privately](https://github.com/airlock-dev/airlock/security/advisories/new).
+        Remove credentials, personal data, and private hostnames. Avoid pasting full configs or logs.
+  - type: input
+    id: environment
+    attributes:
+      label: Airlock version, OS, transport, and provider
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce this?
+      description: Use synthetic data and a minimal redacted configuration if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you expect and what happened?
+      description: Include the expected policy decision and whether the tool ran, if known.
+    validations:
+      required: true

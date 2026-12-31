@@ -202,12 +202,12 @@ final class AppViewModel: ObservableObject {
         connectSSE()
     }
 
-    func approvalPreview(id: String) async throws -> ApprovalPreview {
-        try await apiClient.approvalPreview(id: id)
+    func approvalPreview(id: String, confirm: Bool = false) async throws -> ApprovalPreview {
+        try await apiClient.approvalPreview(id: id, confirm: confirm)
     }
 
     func approve(id: String, remember: ApprovalRememberMode? = nil, durationMs: Int? = nil, grant: GrantSpec? = nil, reviewToken: String? = nil) {
-        guard seenRequests[id]?.isResultReview != true || reviewToken != nil else { return }
+        guard (seenRequests[id]?.isResultReview != true && seenRequests[id]?.risk?.confirm != true) || reviewToken != nil else { return }
         guard !markExpiredIfNeeded(id: id) else { return }
         let code = seenRequests[id]?.code ?? id
         moveToResolved(id: id, action: "approved")

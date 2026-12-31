@@ -19,7 +19,7 @@
 
 import { Type } from '@sinclair/typebox';
 import { randomUUID } from 'crypto';
-import type { OpenClawPluginApi } from 'openclaw/plugin-sdk';
+import type { OpenClawPluginApi } from 'openclaw/plugin-sdk/plugin-entry';
 
 interface AirlockTool {
   name: string;

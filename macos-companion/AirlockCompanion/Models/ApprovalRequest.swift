@@ -6,8 +6,15 @@ struct ApprovalPreviewField: Decodable, Sendable {
     var primary: Bool? = nil
 }
 
+struct ApprovalRisk: Codable, Equatable, Sendable {
+    let level: String
+    let reasons: [String]
+    let confirm: Bool
+}
+
 struct ApprovalPreview: Decodable, Sendable {
     let status: String
+    var delayMs: Int? = nil
     var reviewToken: String? = nil
     var shareToken: String? { status == "ready" ? reviewToken : nil }
     var tool: String? = nil
@@ -201,6 +208,7 @@ struct ApprovalRequest: Decodable, Identifiable, Equatable, Sendable {
     var hasServerTimestamps: Bool = false
     // Newer gateways only; all optional and kept as raw strings so unknown values never fail decoding.
     var kind: String? = nil
+    var risk: ApprovalRisk? = nil
     var mode: String? = nil
     var tier: String? = nil
     var provider: String? = nil
@@ -225,7 +233,7 @@ struct ApprovalRequest: Decodable, Identifiable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, code, agentId, tool, args, context, timeoutMs, createdAt, expiresAt
-        case kind, mode, tier, provider, escalated, plan, batchId, batchCode, batchSize, grantOptions
+        case kind, risk, mode, tier, provider, escalated, plan, batchId, batchCode, batchSize, grantOptions
     }
 
     init(id: String, code: String, agentId: String, tool: String, args: [String: JSONValue], context: ApprovalContext? = nil, timeoutMs: Int, receivedAt: Date = Date(), expiresAt: Date? = nil) {
@@ -257,6 +265,7 @@ struct ApprovalRequest: Decodable, Identifiable, Equatable, Sendable {
         hasServerTimestamps = createdAt != nil
         kind = try? container.decodeIfPresent(String.self, forKey: .kind)
         mode = try? container.decodeIfPresent(String.self, forKey: .mode)
+        risk = try? container.decodeIfPresent(ApprovalRisk.self, forKey: .risk)
         tier = try? container.decodeIfPresent(String.self, forKey: .tier)
         provider = try? container.decodeIfPresent(String.self, forKey: .provider)
         escalated = ((try? container.decodeIfPresent(Bool.self, forKey: .escalated)) ?? nil) ?? false
