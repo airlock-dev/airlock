@@ -3791,6 +3791,9 @@
             "per-agent"
           ]
         },
+        "session_id_key": {
+          "type": "string"
+        },
         "management_api": {
           "default": {},
           "type": "object",
