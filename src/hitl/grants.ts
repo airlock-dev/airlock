@@ -273,6 +273,8 @@ export class GrantStore {
     for (const grant of this.grants.values()) {
       if (onlyIds && !onlyIds.has(grant.id)) continue;
       if (!this.covers(grant, subject)) continue;
+      // The original approval already counted this call. Spend its retry before another use.
+      if (grant.source === 'async' && grant.scope.kind === 'call') return grant;
       if (!best || SCOPE_PRIORITY[grant.scope.kind] < SCOPE_PRIORITY[best.scope.kind]) best = grant;
     }
     return best;

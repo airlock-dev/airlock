@@ -41,18 +41,34 @@ function subject(
   };
 }
 
-function ask(e: HitlEngine, s: ApprovalSubject) {
+function ask(e: HitlEngine, s: ApprovalSubject, mode: 'sync' | 'async' = 'sync') {
   return e.create({
     agentId: s.agentId,
     tool: s.tool,
     args: {},
     kind: 'call',
-    mode: 'sync',
+    mode,
     subject: s,
   });
 }
 
 describe('exact-call grants', () => {
+  it('spends the async retry first and leaves no retry after revocation or escalation', () => {
+    const e = engine();
+    const call = subject({ apk: 'a.apk' }, { sessionId: 's1' });
+    const ticket = ask(e, call, 'async');
+    const grant = e.approve(ticket.id, {
+      grant: { scope: 'call', sessionOnly: true, maxUses: 3 },
+    })!.grant!;
+
+    expect(e.consumeGrant(call)?.source).toBe('async');
+    expect(e.consumeGrant({ ...call, escalated: true })).toBeUndefined();
+    expect(e.consumeGrant({ ...call, sessionId: 's2' })).toBeUndefined();
+    expect(e.consumeGrant(call)).toMatchObject({ id: grant.id, usesRemaining: 1 });
+    expect(e.revokeGrant(grant.id)).toBe(true);
+    expect(e.consumeGrant(call)).toBeUndefined();
+  });
+
   it('accepts scope=call in the API body', () => {
     expect(parseGrantSpecInput({ scope: 'call', duration_ms: 900000 }).spec).toEqual({
       scope: 'call',
