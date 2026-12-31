@@ -170,6 +170,8 @@ export class HttpMcpClient {
   private awaitingAuth = false;
   private connecting = false;
   private sessionReconnect?: Promise<void>;
+  private inFlight = new Set<Promise<unknown>>();
+  private readonly draining = new Set<StreamableHTTPClientTransport>();
   private reconnectExhausted = false;
   private lastError?: string;
   /** Sticky until a successful reconnect; unlike awaitingAuth it survives callback/listener errors. */
@@ -293,6 +295,7 @@ export class HttpMcpClient {
         };
     transportOpts.fetch = wrapFetchWithEventHeaders(guardedFetch);
 
+    this.inFlight = new Set();
     this.transport = new StreamableHTTPClientTransport(new URL(this.url), transportOpts);
 
     // Probe with server/discover and speak 2026-07-28 (stateless) to upstreams that support it;
@@ -1124,10 +1127,21 @@ export class HttpMcpClient {
     }
   }
 
+  private async sessionAttempt<T>(fn: () => Promise<T>): Promise<T> {
+    const pending = this.inFlight;
+    const attempt = fn();
+    pending.add(attempt);
+    try {
+      return await attempt;
+    } finally {
+      pending.delete(attempt);
+    }
+  }
+
   private async withSessionRetry<T>(operation: string, fn: () => Promise<T>): Promise<T> {
     const transport = this.transport;
     try {
-      return await fn();
+      return await this.sessionAttempt(fn);
     } catch (err) {
       if (this.oauthProvider && isAuthRequiredError(err)) {
         this.startOAuthFlow();
@@ -1154,7 +1168,7 @@ export class HttpMcpClient {
         throw replay ? connectError : err;
       }
       if (!replay) throw err;
-      return fn();
+      return this.sessionAttempt(fn);
     }
   }
 
@@ -1166,12 +1180,21 @@ export class HttpMcpClient {
     this.ready = false;
     this.client?.closeEventStreams?.('events/stream: upstream session invalid, reconnecting');
     const oldTransport = this.transport;
-    if (oldTransport) oldTransport.onclose = undefined;
-    await oldTransport
-      ?.close()
-      .catch((closeErr) =>
-        log.debug({ id: this.id, reason: friendlyError(closeErr) }, 'HTTP MCP close failed')
-      );
+    if (oldTransport) {
+      oldTransport.onclose = undefined;
+      // SDK close aborts every request on this transport, including writes still awaiting a result.
+      // Drain individual attempts independently of the reconnect their callers may be waiting for.
+      this.draining.add(oldTransport);
+      void Promise.allSettled(this.inFlight).then(() => {
+        if (this.draining.delete(oldTransport)) {
+          return oldTransport
+            .close()
+            .catch((closeErr) =>
+              log.debug({ id: this.id, reason: friendlyError(closeErr) }, 'HTTP MCP close failed')
+            );
+        }
+      });
+    }
     await this.connect();
   }
 
@@ -1219,6 +1242,9 @@ export class HttpMcpClient {
         if (terminateTimer) clearTimeout(terminateTimer);
       });
     }
+    const retired = [...this.draining];
+    this.draining.clear();
+    await Promise.allSettled(retired.map((transport) => transport.close()));
     await this.transport?.close();
   }
 }
