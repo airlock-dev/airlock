@@ -157,8 +157,10 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         )
     }
 
-    /// Single-approval categories: routine calls, and plans/questions/flagged calls (approve or deny only).
-    static let singleApprovalCategories: Set<String> = ["AIRLOCK_APPROVAL", "AIRLOCK_APPROVAL_PLAIN", "AIRLOCK_APPROVAL_RESULT"]
+    /// Clear all single-request alerts on resolution, including those without quick actions.
+    static let singleApprovalCategories: Set<String> = [
+        "AIRLOCK_APPROVAL", "AIRLOCK_APPROVAL_PLAIN", "AIRLOCK_APPROVAL_RESULT", "AIRLOCK_REVIEW_ONLY"
+    ]
 
     /// Plans, questions and flagged calls: no "Allow 1 Hour"/"Always Allow", which remember the tool.
     private var approvalPlainCategory: UNNotificationCategory {

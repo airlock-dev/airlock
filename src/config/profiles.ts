@@ -15,6 +15,7 @@ import type {
 } from './schema.js';
 
 export interface ResolvedPermissions {
+  risk?: AgentConfig['risk'];
   allow: string[];
   ask: string[];
   deny: string[];
@@ -76,6 +77,7 @@ type PermissionSource = Pick<
   | 'deny'
   | 'events'
   | 'tool_catalog'
+  | 'risk'
   | 'tool_overrides'
   | 'arg_policy'
   | 'arg_scope'
@@ -234,6 +236,7 @@ function unionPermissions(...sources: PermissionSource[]): ResolvedPermissions {
   }
 
   return {
+    ...(sources.some((s) => s.risk) ? { risk: sources.flatMap((s) => s.risk ?? []) } : {}),
     allow: Array.from(allow),
     ask: Array.from(ask),
     deny: Array.from(deny),
@@ -729,6 +732,7 @@ export function applyProfiles(config: GatewayConfig): void {
       )?.[toolName];
     }
 
+    agent.risk = resolved.risk;
     agent.allow = resolved.allow;
     agent.ask = resolved.ask;
     agent.deny = resolved.deny;

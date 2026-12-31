@@ -86,6 +86,40 @@ describe('mobileApiPlugin', () => {
     rmSync(dir, { recursive: true });
   });
 
+  it('only starts a risk challenge on an explicit first action and never remembers it', async () => {
+    const ticket = engine.create({
+      agentId: 'dev',
+      tool: 'bank/pay',
+      args: {},
+      subject: {
+        agentId: 'dev',
+        tool: 'bank/pay',
+        provider: 'bank',
+        tier: 'write',
+        fingerprint: 'example',
+        escalated: true,
+        risk: { level: 'high', delayMs: 0, confirm: true, reasons: ['Policy · high'] },
+      },
+    });
+    const headers = { authorization: 'Bearer admin-secret' };
+    const post = (part: string, payload: object) =>
+      app.inject({
+        method: 'POST',
+        url: `/mobile/approvals/${ticket.id}/${part}`,
+        headers,
+        payload,
+      });
+    expect((await post('preview', {})).json()).not.toHaveProperty('reviewToken');
+    expect((await post('decision', { decision: 'approved' })).statusCode).toBe(409);
+    const { reviewToken } = (await post('preview', { confirm: true })).json();
+    expect(reviewToken).toBeTruthy();
+    expect(
+      (await post('decision', { decision: 'approved', reviewToken, remember: 'always' })).statusCode
+    ).toBe(400);
+    expect((await post('decision', { decision: 'approved', reviewToken })).statusCode).toBe(200);
+    expect(await ticket.result).toBe('approved');
+  });
+
   it('requires the held preview token on a mobile share, even after fetching it', async () => {
     const ticket = engine.create({
       agentId: 'reader',

@@ -21,7 +21,7 @@ type Bucket = 'all' | 'allowed' | 'approval' | 'denied' | 'error';
 
 export function auditBucket(result: string): Exclude<Bucket, 'all'> {
   const lower = result.toLowerCase();
-  if (/error|timeout|disconnected|canary/.test(lower)) return 'error';
+  if (/error|timeout|disconnected|cancelled|canary/.test(lower)) return 'error';
   if (/denied|injection|blocked|withheld/.test(lower)) return 'denied';
   if (/hitl|ask|pending|plan/.test(lower)) return 'approval';
   return 'allowed';
