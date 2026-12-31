@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import {
+  SdkHttpError,
   StreamableHTTPClientTransport,
   auth,
   extractWWWAuthenticateParams,
@@ -1123,6 +1124,7 @@ export class HttpMcpClient {
   }
 
   private async withSessionRetry<T>(operation: string, fn: () => Promise<T>): Promise<T> {
+    const transport = this.transport;
     try {
       return await fn();
     } catch (err) {
@@ -1130,7 +1132,12 @@ export class HttpMcpClient {
         this.startOAuthFlow();
         throw err;
       }
-      if (!isInvalidSessionError(err)) throw err;
+      // A tool may already have run when its application reports "session not found".
+      // Only a transport 404 for an established MCP session warrants replaying it.
+      if (operation === 'callTool') {
+        if (!transport?.sessionId || !(err instanceof SdkHttpError) || err.status !== 404)
+          throw err;
+      } else if (!isInvalidSessionError(err)) throw err;
       log.warn(
         { id: this.id, operation, reason: friendlyError(err) },
         'HTTP MCP session invalid, reconnecting'

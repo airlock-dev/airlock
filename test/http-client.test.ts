@@ -17,13 +17,14 @@
  * let the background flow settle.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { UnauthorizedError } from '@modelcontextprotocol/client';
+import { SdkErrorCode, SdkHttpError, UnauthorizedError } from '@modelcontextprotocol/client';
 
 // ─── Module mocks (hoisted) ──────────────────────────────────────────────────
 
 // Track every StreamableHTTPClientTransport instance created so we can assert
 // how many were constructed and that they're distinct objects.
 const transportInstances: {
+  sessionId?: string;
   finishAuth: ReturnType<typeof vi.fn>;
   onclose: (() => void) | null;
   close: ReturnType<typeof vi.fn>;
@@ -441,12 +442,43 @@ describe('HttpMcpClient — stale Streamable HTTP session recovery', () => {
     expect(clientInstances[1].listTools).toHaveBeenCalledTimes(1);
   });
 
-  it('reconnects and retries callTool once when the server rejects the cached session', async () => {
+  it.each([
+    ['session-1', new Error('Session not found: stale-id')],
+    [
+      'session-1',
+      new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'No valid session ID provided', {
+        status: 400,
+      }),
+    ],
+    [
+      'session-1',
+      new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'Session not found', { status: 500 }),
+    ],
+    [
+      undefined,
+      new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'Session not found', { status: 404 }),
+    ],
+  ] as const)('does not replay a tool on ambiguous failure (%s, %s)', async (sessionId, error) => {
+    clientConnectCallCount = 1;
+    const client = new HttpMcpClient('plain', 'https://mcp.example.com/mcp');
+    await client.connect();
+    transportInstances[0].sessionId = sessionId;
+    clientInstances[0].callTool.mockRejectedValueOnce(error);
+
+    await expect(client.callTool('send_email', {})).rejects.toBe(error);
+    expect(clientInstances[0].callTool).toHaveBeenCalledTimes(1);
+    expect(transportInstances).toHaveLength(1);
+  });
+
+  it('reconnects and retries callTool once on a transport 404 with a session', async () => {
     clientConnectCallCount = 1;
     const client = new HttpMcpClient('amoura', 'https://mcp.amoura.io/mcp');
     await client.connect();
 
-    clientInstances[0].callTool.mockRejectedValueOnce(new Error('Session not found: stale-id'));
+    transportInstances[0].sessionId = 'stale-id';
+    clientInstances[0].callTool.mockRejectedValueOnce(
+      new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'Not Found', { status: 404 })
+    );
 
     await expect(client.callTool('health_get_health_status', {})).resolves.toEqual({
       content: [],
