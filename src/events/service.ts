@@ -410,7 +410,7 @@ export class EventService {
             ...notifParams,
             _meta: { ...existingMeta, ...subscriptionMeta },
           },
-        } as Notification)
+        })
         .catch(() => {
           streamAbort.abort();
         });

@@ -877,6 +877,8 @@ aliases) in direct calls, pending approvals, `airlock/request_approval` plans, a
 
 ## `server`
 
+Each gateway, management, stdio helper, and configure-web HTTP listener allows 1,200 requests per minute per source IP across all routes. Excess requests receive HTTP 429 with a `Retry-After` header. Clients behind the same reverse proxy share its budget. Airlock uses the socket address and ignores forwarded IP headers for this limit. Tool execution limits apply separately.
+
 Gateway server settings (used in non-stdio mode).
 
 ```yaml

@@ -20,6 +20,9 @@ on:
       - 'README.md'
       - '.github/workflows/docs.yml'
 
+permissions:
+  contents: read
+
 jobs:
   validate-docs:
     runs-on: ubuntu-latest

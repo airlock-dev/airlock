@@ -345,9 +345,7 @@ export class HttpMcpClient {
         this.reconnectAttempt++;
         this.reconnectTimer = setTimeout(() => {
           this.reconnectTimer = undefined;
-          void this.connect().catch((err) =>
-            log.error({ id: this.id, reason: friendlyError(err) }, 'HTTP MCP reconnect failed')
-          );
+          void this.connect().catch(() => log.error({ id: this.id }, 'HTTP MCP reconnect failed'));
         }, delay);
       }
     };
@@ -362,10 +360,10 @@ export class HttpMcpClient {
       this.connecting = false;
       this.authorizationRequired = false;
       this.lastError = undefined;
-      log.info({ id: this.id, url: this.url }, 'MCP HTTP client connected');
+      log.info({ id: this.id }, 'MCP HTTP client connected');
       // Best-effort: a failure to arm the refresh timer must never break the connection.
-      void this.scheduleProactiveRefresh().catch((err) =>
-        log.debug({ id: this.id, reason: friendlyError(err) }, 'Failed to schedule token refresh')
+      void this.scheduleProactiveRefresh().catch(() =>
+        log.debug({ id: this.id }, 'Failed to schedule token refresh')
       );
       this.notifyReady();
     } catch (err) {
@@ -376,7 +374,7 @@ export class HttpMcpClient {
         this.startOAuthFlow();
         return;
       }
-      log.error({ id: this.id, reason: friendlyError(err) }, 'MCP HTTP connect failed');
+      log.error({ id: this.id }, 'MCP HTTP connect failed');
       throw err;
     }
   }
@@ -479,7 +477,7 @@ export class HttpMcpClient {
         this.lastRefreshError = undefined;
         this.lastRefreshErrorAt = undefined;
         log.info(
-          { id: this.id, trigger, issuer: outcome.issuer, persistence: outcome.persistence },
+          { id: this.id, trigger, persistence: outcome.persistence },
           'Refreshed OAuth access token'
         );
         this.rearmAfterExchange();
@@ -493,7 +491,7 @@ export class HttpMcpClient {
         this.oauthState = 'ok';
         this.lastRefreshError = outcome.message;
         this.lastRefreshErrorAt = now;
-        log.warn({ id: this.id, trigger, issuer: outcome.issuer }, outcome.message);
+        log.warn({ id: this.id, trigger }, 'Refreshed OAuth grant is pending persistence');
         this.rearmAfterExchange();
         return;
       case 'rejected':
@@ -511,10 +509,8 @@ export class HttpMcpClient {
           {
             id: this.id,
             trigger,
-            code: outcome.code,
-            issuer: outcome.issuer,
             consecutiveFailures: this.refreshFailures,
-            issuerChanged: outcome.issuerChange,
+            issuerChanged: Boolean(outcome.issuerChange),
           },
           'OAuth issuer rejected the stored refresh grant; grant kept on disk, refresh will be retried with backoff'
         );
@@ -531,8 +527,6 @@ export class HttpMcpClient {
           {
             id: this.id,
             trigger,
-            reason: outcome.message,
-            issuer: outcome.issuer,
             consecutiveFailures: this.refreshFailures,
           },
           'OAuth token refresh failed; stored grant kept, retrying with backoff'
@@ -544,7 +538,7 @@ export class HttpMcpClient {
       case 'read_only':
         this.oauthState = 'read_only';
         this.lastRefreshError = outcome.reason;
-        log.debug({ id: this.id, trigger, reason: outcome.reason }, 'Not refreshing OAuth token');
+        log.debug({ id: this.id, trigger }, 'Not refreshing OAuth token');
         return;
     }
   }
@@ -555,8 +549,8 @@ export class HttpMcpClient {
    */
   private rearmAfterExchange(): void {
     if (this.stopped || !this.oauthProvider || this.oauthProvider.storageMode !== 'writer') return;
-    void this.scheduleProactiveRefresh({ reset: true }).catch((err) =>
-      log.debug({ id: this.id, reason: friendlyError(err) }, 'Failed to re-arm token refresh')
+    void this.scheduleProactiveRefresh({ reset: true }).catch(() =>
+      log.debug({ id: this.id }, 'Failed to re-arm token refresh')
     );
   }
 
@@ -658,12 +652,9 @@ export class HttpMcpClient {
             if (this.stopped || abort.signal.aborted) return;
             if (result === 'AUTHORIZED') break; // non-interactive grant obtained; just reconnect
             prepared = true;
-          } catch (err) {
+          } catch {
             if (this.stopped || abort.signal.aborted) return;
-            log.warn(
-              { id: this.id, reason: friendlyError(err) },
-              'Could not prepare browser OAuth authorization; will retry'
-            );
+            log.warn({ id: this.id }, 'Could not prepare browser OAuth authorization; will retry');
           }
         }
         this.authorizationPending = prepared;
@@ -698,7 +689,7 @@ export class HttpMcpClient {
                 const reason = friendlyError(err);
                 this.lastError = reason;
                 log.warn(
-                  { id: this.id, reason },
+                  { id: this.id },
                   'OAuth callback failed; preparing a new authorization later'
                 );
                 return sleep(this.refreshBackoffMs(), waitAbort.signal).then(() => ({
@@ -726,7 +717,7 @@ export class HttpMcpClient {
           } catch (err) {
             this.lastError = friendlyError(err);
             log.warn(
-              { id: this.id, reason: this.lastError },
+              { id: this.id },
               'OAuth authorization code exchange failed; stored grant kept'
             );
             continue;
@@ -837,7 +828,7 @@ export class HttpMcpClient {
     this.awaitingAuth = true;
     void this.runOAuthFlow().catch((oauthErr) => {
       this.lastError = friendlyError(oauthErr);
-      log.error({ id: this.id, reason: this.lastError }, 'OAuth flow failed');
+      log.error({ id: this.id }, 'OAuth flow failed');
     });
   }
 
@@ -875,8 +866,8 @@ export class HttpMcpClient {
       this.refreshDeadline = undefined;
       // Still far from expiry — just re-evaluate rather than refreshing early.
       if (beyondCeiling) {
-        void this.scheduleProactiveRefresh().catch((err) =>
-          log.debug({ id: this.id, reason: friendlyError(err) }, 'Failed to re-arm token refresh')
+        void this.scheduleProactiveRefresh().catch(() =>
+          log.debug({ id: this.id }, 'Failed to re-arm token refresh')
         );
         return;
       }
@@ -911,8 +902,8 @@ export class HttpMcpClient {
           const oldTransport = this.transport;
           if (oldTransport) oldTransport.onclose = undefined;
           await oldTransport?.close().catch(() => {});
-          await this.connect().catch((err) =>
-            log.warn({ id: this.id, reason: friendlyError(err) }, 'Reconnect after refresh failed')
+          await this.connect().catch(() =>
+            log.warn({ id: this.id }, 'Reconnect after refresh failed')
           );
         }
         // Re-arm whatever the reconnect did: maintenance must never depend on the MCP endpoint.
@@ -951,9 +942,7 @@ export class HttpMcpClient {
     if (!this.refreshTimer && !this.maintenanceArming) {
       this.maintenanceArming = true;
       void this.scheduleProactiveRefresh()
-        .catch((err) =>
-          log.debug({ id: this.id, reason: friendlyError(err) }, 'Failed to schedule token refresh')
-        )
+        .catch(() => log.debug({ id: this.id }, 'Failed to schedule token refresh'))
         .finally(() => {
           this.maintenanceArming = false;
         });
@@ -1158,7 +1147,7 @@ export class HttpMcpClient {
 
       // Join recovery in progress. A late response must never close the replacement session.
       if (!this.sessionReconnect && this.transport === transport) {
-        this.sessionReconnect = this.reconnectSession(operation, err).finally(() => {
+        this.sessionReconnect = this.reconnectSession(operation).finally(() => {
           this.sessionReconnect = undefined;
         });
       }
@@ -1172,11 +1161,8 @@ export class HttpMcpClient {
     }
   }
 
-  private async reconnectSession(operation: string, err: unknown): Promise<void> {
-    log.warn(
-      { id: this.id, operation, reason: friendlyError(err) },
-      'HTTP MCP session invalid, reconnecting'
-    );
+  private async reconnectSession(operation: string): Promise<void> {
+    log.warn({ id: this.id, operation }, 'HTTP MCP session invalid, reconnecting');
     this.ready = false;
     this.client?.closeEventStreams?.('events/stream: upstream session invalid, reconnecting');
     const oldTransport = this.transport;
@@ -1189,9 +1175,7 @@ export class HttpMcpClient {
         if (this.draining.delete(oldTransport)) {
           return oldTransport
             .close()
-            .catch((closeErr) =>
-              log.debug({ id: this.id, reason: friendlyError(closeErr) }, 'HTTP MCP close failed')
-            );
+            .catch(() => log.debug({ id: this.id }, 'HTTP MCP close failed'));
         }
       });
     }
@@ -1228,11 +1212,8 @@ export class HttpMcpClient {
     if (this.transport) {
       let terminateTimer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
-        this.transport.terminateSession().catch((err) => {
-          log.debug(
-            { id: this.id, reason: friendlyError(err) },
-            'HTTP MCP session terminate failed'
-          );
+        this.transport.terminateSession().catch(() => {
+          log.debug({ id: this.id }, 'HTTP MCP session terminate failed');
         }),
         new Promise<void>((resolve) => {
           terminateTimer = setTimeout(resolve, 2500);

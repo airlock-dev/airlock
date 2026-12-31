@@ -188,7 +188,7 @@ export function createAgentServer(deps: AgentServerDeps): Server {
   const uiSupport = (reqCtx: { mcpReq: { envelope?: unknown } }): boolean | undefined =>
     hostSupportsUi(
       isRecord(reqCtx.mcpReq.envelope) ? reqCtx.mcpReq.envelope : undefined,
-      server.getClientCapabilities() as Record<string, unknown> | undefined
+      server.getClientCapabilities()
     );
 
   server.setRequestHandler('tools/list', (_request, reqCtx) => {

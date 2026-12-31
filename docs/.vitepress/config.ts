@@ -8,6 +8,8 @@ const DEFAULT_DESCRIPTION =
   'Permissions-aware MCP gateway for AI agents. Quickstart, policy concepts, approvals, OS sandboxing, middleware pipeline, and YAML configuration reference.';
 
 export default defineConfig({
+  // Patched esbuild cannot lower destructuring for Safari 14.0.
+  vite: { build: { target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14.1'] } },
   title: 'Airlock',
   description: DEFAULT_DESCRIPTION,
   cleanUrls: true,

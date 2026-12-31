@@ -191,7 +191,7 @@ interface WireTrace {
 
 /** oauthFetch that records the wire trace and reads the body itself (to see a mid-body reset). */
 function tracingFetch(trace: WireTrace, provider: FileOAuthProvider): typeof fetch {
-  return (async (url: string | URL | Request, init?: RequestInit) => {
+  return async (url: string | URL | Request, init?: RequestInit) => {
     // Last check right at dispatch: once shutdown began, a token request is not sent at all
     // (not invoked → classified as not sent; the refresh token is not spent).
     if (provider.closing) throw new Error('Airlock is shutting down; token request not sent');
@@ -220,7 +220,7 @@ function tracingFetch(trace: WireTrace, provider: FileOAuthProvider): typeof fet
       statusText: res.statusText,
       headers: res.headers,
     });
-  }) as typeof fetch;
+  };
 }
 
 /**
@@ -374,9 +374,7 @@ async function doRefresh(
     log.warn(
       {
         serverId,
-        tokenEndpoint: pinned.tokenEndpoint,
         since: new Date(pinned.at ?? pinned.startedAt).toISOString(),
-        reason: pinned.reason,
       },
       'Previous OAuth refresh exchange has no definitive answer; retrying the stored refresh token at the same endpoint only'
     );
@@ -395,7 +393,7 @@ async function doRefresh(
       }
     } else if (known) {
       log.warn(
-        { serverId, problem: live.problem, issuer: issuerOf(known) },
+        { serverId },
         'OAuth discovery failed; refreshing with the last known-good authorization server metadata'
       );
     }
@@ -421,7 +419,7 @@ async function doRefresh(
     }
     if (issuerChange) {
       log.warn(
-        { serverId, previousIssuer: issuerChange.from, advertisedIssuer: issuerChange.to },
+        { serverId },
         known
           ? 'OAuth authorization server issuer changed; refreshing at the known-good endpoint first, the new issuer only if that one rejects the grant or is gone'
           : 'OAuth authorization server issuer changed; refreshing against the advertised issuer (stored grant kept)'
@@ -485,10 +483,6 @@ async function doRefresh(
         {
           serverId,
           target: target.label,
-          issuer: target.issuer,
-          tokenEndpoint: endpoint,
-          resource,
-          error: describeError(err),
           class: cls,
         },
         cls === 'rejected'
@@ -560,10 +554,7 @@ async function doRefresh(
       };
     }
     if (migrated) {
-      log.info(
-        { serverId, previousIssuer: issuerChange!.from, newIssuer: issuerChange!.to },
-        'OAuth refresh succeeded against the new issuer; grant re-stamped'
-      );
+      log.info({ serverId }, 'OAuth refresh succeeded against the new issuer; grant re-stamped');
     }
     return {
       kind: 'refreshed',

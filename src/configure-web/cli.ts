@@ -3,7 +3,8 @@ import { isIP } from 'net';
 import { dirname, extname, join, normalize, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { parseArgs } from 'util';
-import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
+import { createHttpServer } from '../security/http-server.js';
+import { type FastifyInstance, type FastifyReply } from 'fastify';
 import { parse as parseYaml } from 'yaml';
 import type { Tool } from '@modelcontextprotocol/server';
 import { AuditDb, type AuditEntry, type HitlQueueEntry } from '../audit/db.js';
@@ -419,7 +420,7 @@ function toToolEntry(tool: Tool | ToolEntry): ToolEntry {
 }
 
 export function createConfigureWebApp(configPath: string, options: ConfigureWebOptions = {}) {
-  const app = Fastify({ logger: false });
+  const app = createHttpServer();
   const enforceLoopbackHost = !options.bindHost || isLoopbackBindHost(options.bindHost);
 
   // Guard the unauthenticated local UI against DNS rebinding (Host header validation on loopback

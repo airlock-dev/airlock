@@ -276,7 +276,7 @@ export class OAuthWriterLock {
     this.acquiring = fn()
       .catch((err: unknown) => {
         this.lastProblem = err instanceof Error ? err.message : String(err);
-        log.warn({ dir: this.dir, reason: this.lastProblem }, 'OAuth writer lock check failed');
+        log.warn('OAuth writer lock check failed');
         return false;
       })
       .finally(() => {
@@ -406,9 +406,7 @@ export class OAuthWriterLock {
       if (verdict !== 'free') {
         log.warn(
           {
-            dir: this.dir,
             previousPid: top.record?.pid,
-            previousHost: top.record?.hostname,
             forced: force,
           },
           force
@@ -447,7 +445,7 @@ export class OAuthWriterLock {
       // The previous holder might be frozen mid token request. Let any such request finish (or
       // time out) before this process sends one of its own.
       log.info(
-        { dir: this.dir, graceMs: timings.takeoverGraceMs },
+        { graceMs: timings.takeoverGraceMs },
         'Waiting out the takeover grace period before writing OAuth grants'
       );
       const graceAbort = new AbortController();
@@ -461,7 +459,7 @@ export class OAuthWriterLock {
       if (!(await this.checkOwnership())) return false;
     }
     if (this.releasing) return false;
-    log.info({ dir: this.dir, pid: process.pid, gen }, 'Acquired OAuth writer lock');
+    log.info({ pid: process.pid, gen }, 'Acquired OAuth writer lock');
     this.lastProblem = undefined;
     if (acquiredHook) {
       const hook = acquiredHook;
@@ -499,7 +497,7 @@ export class OAuthWriterLock {
 
   private lost(top: Observed | undefined): void {
     log.warn(
-      { dir: this.dir, holderPid: top?.record?.pid, holderHost: top?.record?.hostname },
+      { holderPid: top?.record?.pid },
       'OAuth writer lock was taken over by another process; this process is now read-only'
     );
     this.lastProblem = 'writer lock was taken over by another process';

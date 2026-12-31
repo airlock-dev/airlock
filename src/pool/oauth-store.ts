@@ -174,10 +174,8 @@ export function sha256(value: string): string {
 
 /** The issuer a stored grant belongs to (explicit field, else the SDK's SEP-2352 stamps). */
 export function grantIssuer(data: PersistedGrant): string | undefined {
-  const stampedTokens = data.tokens as (OAuthTokens & { issuer?: unknown }) | undefined;
-  const stampedClient = data.clientInfo as
-    | (OAuthClientInformationFull & { issuer?: unknown })
-    | undefined;
+  const stampedTokens = data.tokens;
+  const stampedClient = data.clientInfo;
   if (data.issuer) return data.issuer;
   if (typeof stampedTokens?.issuer === 'string') return stampedTokens.issuer;
   if (typeof stampedClient?.issuer === 'string') return stampedClient.issuer;
@@ -658,7 +656,7 @@ export class OAuthGrantStore {
       } catch (err) {
         if (opts.required) throw err;
         log.warn(
-          { serverId: this.serverId, reason: err instanceof Error ? err.message : String(err) },
+          { serverId: this.serverId },
           'Could not update the OAuth grant mirror file (the grant revision itself is durable)'
         );
       }
@@ -713,11 +711,8 @@ export class OAuthGrantStore {
         await this.writeHistoryFile(join(this.historyDir, `${version}.json`), raw);
         await this.prune();
         return true;
-      } catch (err) {
-        log.warn(
-          { serverId: this.serverId, reason: err instanceof Error ? err.message : String(err) },
-          'Could not back up an OAuth grant version'
-        );
+      } catch {
+        log.warn({ serverId: this.serverId }, 'Could not back up an OAuth grant version');
         return false;
       }
     });

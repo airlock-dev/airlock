@@ -38,8 +38,7 @@ function mergeMap(doc: Document, node: YAMLMap, next: Record<string, unknown>): 
 
 function keyOf(key: unknown): string | undefined {
   if (typeof key === 'string') return key;
-  if (key && typeof key === 'object' && 'value' in key)
-    return String((key as { value: unknown }).value);
+  if (key && typeof key === 'object' && 'value' in key) return String(key.value);
   return undefined;
 }
 

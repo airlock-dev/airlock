@@ -131,9 +131,9 @@ class FakeOAuthWorld {
       createMcpHandler(() => this.mcpServer(), { legacy: 'stateless', responseMode: 'json' })
     );
     this.server = createServer((req, res) => {
-      void this.route(req, res, mcp).catch((err: unknown) => {
+      void this.route(req, res, mcp).catch(() => {
         if (!res.headersSent) res.writeHead(500);
-        res.end(String(err));
+        res.end('Internal server error');
       });
     });
     await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve));

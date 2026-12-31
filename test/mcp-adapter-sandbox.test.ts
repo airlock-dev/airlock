@@ -18,16 +18,20 @@ const mockCallTool = vi.fn().mockResolvedValue({ content: [{ type: 'text', text:
 const mockTransportClose = vi.fn().mockResolvedValue(undefined);
 
 vi.mock('@modelcontextprotocol/client', () => ({
-  Client: vi.fn().mockImplementation(() => ({
-    connect: mockConnect,
-    callTool: mockCallTool,
-  })),
+  Client: vi.fn().mockImplementation(function () {
+    return {
+      connect: mockConnect,
+      callTool: mockCallTool,
+    };
+  }),
 }));
 
 vi.mock('@modelcontextprotocol/client/stdio', () => ({
-  StdioClientTransport: vi.fn().mockImplementation(() => ({
-    close: mockTransportClose,
-  })),
+  StdioClientTransport: vi.fn().mockImplementation(function () {
+    return {
+      close: mockTransportClose,
+    };
+  }),
 }));
 
 function makePool(overrides: Partial<ClientPool> = {}): ClientPool {
