@@ -14,6 +14,9 @@ const categories = new Map<string, string>([
   ['EACCES', 'permission'],
   ['EPERM', 'permission'],
   ['ENOSPC', 'disk_full'],
+  ['EIO', 'io_error'],
+  ['server_error', 'server_error'],
+  ['temporarily_unavailable', 'temporarily_unavailable'],
   ['EROFS', 'read_only'],
   ['ENOENT', 'missing'],
   ['invalid_grant', 'invalid_grant'],
@@ -22,6 +25,11 @@ const categories = new Map<string, string>([
   ['endpoint_retired', 'endpoint_retired'],
 ]);
 
+// Select a prebuilt label so even an exception with custom getters cannot supply log text.
+const httpCategories = new Map(
+  Array.from({ length: 200 }, (_, i) => [400 + i, `http_${400 + i}`] as const)
+);
+
 export function errorCategory(error: unknown): string {
   // fetch wraps network failures in a TypeError. Bound traversal even for circular causes.
   for (let depth = 0; depth < 4 && error && typeof error === 'object'; depth++) {
@@ -29,14 +37,10 @@ export function errorCategory(error: unknown): string {
       const category = categories.get(error.code);
       if (category) return category;
     }
-    if (
-      'status' in error &&
-      typeof error.status === 'number' &&
-      Number.isInteger(error.status) &&
-      error.status >= 400 &&
-      error.status <= 599
-    )
-      return `http_${error.status}`;
+    if ('status' in error && typeof error.status === 'number') {
+      const category = httpCategories.get(error.status);
+      if (category) return category;
+    }
     error = 'cause' in error ? error.cause : undefined;
   }
   return 'unknown';

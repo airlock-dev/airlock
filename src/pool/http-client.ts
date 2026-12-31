@@ -530,6 +530,7 @@ export class HttpMcpClient {
             id: this.id,
             trigger,
             consecutiveFailures: this.refreshFailures,
+            category: outcome.category,
           },
           'OAuth token refresh failed; stored grant kept, retrying with backoff'
         );
@@ -892,7 +893,7 @@ export class HttpMcpClient {
       outcome = await this.refreshNow('proactive');
     } catch (err) {
       // Defensive: refreshGrant reports failures as outcomes, but never let a bug stop retries.
-      outcome = { kind: 'failed', message: friendlyError(err) };
+      outcome = { kind: 'failed', category: errorCategory(err), message: friendlyError(err) };
       this.recordRefreshOutcome(outcome, 'proactive');
     }
     if (this.stopped) return;

@@ -849,7 +849,7 @@ describe('OAuth lifecycle — issuer change', () => {
     world.issuerPath = '/_clerk';
     world.failures = [503];
     const outcome = await refreshGrant(provider(), world.mcpUrl);
-    expect(outcome).toMatchObject({ kind: 'failed' });
+    expect(outcome).toMatchObject({ kind: 'failed', category: 'server_error' });
     expect(refreshRequests().map((r) => r.endpoint)).toEqual(['/']);
     await expectUsableGrant();
   });
@@ -1307,6 +1307,10 @@ describe('OAuth lifecycle — in-memory state vs disk', () => {
     expect(await callEcho(client)).toMatch(/^ok:/); // the in-memory successor works
 
     mode = 'all-fail';
+    expect(await refreshGrant(p, world.mcpUrl)).toMatchObject({
+      kind: 'failed',
+      category: 'storage_unwritable',
+    });
     const spent = refreshRequests().length;
     await (client as unknown as Internals).proactiveRefresh();
     expect(refreshRequests()).toHaveLength(spent); // not spent: its successor could not be stored

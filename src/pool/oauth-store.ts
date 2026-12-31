@@ -400,6 +400,7 @@ export class OAuthGrantStore {
   readonly historyDir: string;
   readonly orphanDir: string;
   readonly validId: boolean;
+  private readonly log: ReturnType<typeof childLogger>;
   private readonly lock: OAuthWriterLock;
   /** Serializes publications so an older snapshot can never be published after a newer one. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -416,6 +417,7 @@ export class OAuthGrantStore {
     this.validId = isValidProviderId(serverId);
     // Verbatim (validated) id everywhere: no encoding, no collisions between providers.
     const safe = this.validId ? serverId : '_invalid_';
+    this.log = childLogger('oauth-store', { serverId: safe });
     this.path = join(dir, `${safe}.json`);
     this.revisionDir = join(dir, REVISION_DIR, safe);
     this.historyDir = join(dir, HISTORY_DIR, safe);
@@ -656,7 +658,7 @@ export class OAuthGrantStore {
         await this.writeMirrorFile(this.path, raw);
       } catch (err) {
         if (opts.required) throw err;
-        log.warn(
+        this.log.warn(
           { category: errorCategory(err) },
           'Could not update the OAuth grant mirror file (the grant revision itself is durable)'
         );
@@ -713,7 +715,7 @@ export class OAuthGrantStore {
         await this.prune();
         return true;
       } catch (err) {
-        log.warn({ category: errorCategory(err) }, 'Could not back up an OAuth grant version');
+        this.log.warn({ category: errorCategory(err) }, 'Could not back up an OAuth grant version');
         return false;
       }
     });

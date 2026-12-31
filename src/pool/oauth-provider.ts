@@ -26,7 +26,6 @@ import {
 } from './oauth-store.js';
 import type { OAuthCallbackRouter } from './oauth-callback-router.js';
 
-const log = childLogger('oauth');
 let persistRetryMs = 30 * 1000;
 
 /** Test hook: shorten the persistence retry interval (default 30 s). */
@@ -154,6 +153,7 @@ type StampedClient = OAuthClientInformationFull & { issuer?: string };
  */
 export class FileOAuthProvider implements OAuthClientProvider {
   readonly store: OAuthGrantStore;
+  private readonly log: ReturnType<typeof childLogger>;
   private data: PersistedGrant = {};
   private callbackServer?: HttpServer;
   private rejectLoopbackCallback?: (error: Error) => void;
@@ -193,6 +193,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
     options: FileOAuthProviderOptions = {}
   ) {
     this.store = new OAuthGrantStore(serverId, options.storage ?? 'writer', options.storeDir);
+    this.log = childLogger('oauth', { serverId: this.store.validId ? serverId : '_invalid_' });
     this.callbackMode = options.callbackMode ?? 'loopback';
     this.callbackRouter = options.callbackRouter;
     if (this.callbackMode === 'gateway') {
@@ -234,17 +235,14 @@ export class FileOAuthProvider implements OAuthClientProvider {
     this.closing = true;
     const drained = await drainGrantOperations(timeoutMs, this.store.path);
     if (!drained) {
-      log.error(
-        { serverId: this.serverId, timeoutMs },
+      this.log.error(
+        { timeoutMs },
         'OAuth exchange still in flight at shutdown deadline; its result may be lost'
       );
     }
     const persisted = this.persistencePending ? await this.retryPersistenceNow() : true;
     if (!persisted) {
-      log.error(
-        { serverId: this.serverId },
-        'OAuth grant changes could not be written before shutdown'
-      );
+      this.log.error('OAuth grant changes could not be written before shutdown');
     }
     if (this.persistenceRetryTimer) {
       clearTimeout(this.persistenceRetryTimer);
@@ -313,10 +311,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
     if (info?.redirect_uris?.length && !info.redirect_uris.includes(this.redirectUrl)) {
       // Register a new client for the next authorization, but keep the stored registration: the
       // stored refresh token is bound to it and refresh does not involve a redirect URI.
-      log.info(
-        {
-          serverId: this.serverId,
-        },
+      this.log.info(
         'Cached OAuth client registration uses a different redirect URI; the next authorization registers a new client (stored grant kept)'
       );
       return undefined;
@@ -391,9 +386,8 @@ export class FileOAuthProvider implements OAuthClientProvider {
         ...(pending.resource ? { resource: pending.resource } : {}),
       };
       this.touched();
-      log.info(
+      this.log.info(
         {
-          serverId: this.serverId,
           replacedGrant: Boolean(previous.tokens),
           refreshTokenPresent: Boolean(tokens.refresh_token),
         },
@@ -416,9 +410,8 @@ export class FileOAuthProvider implements OAuthClientProvider {
   ): Promise<void> {
     await this.load();
     if (this.diskRev === undefined) return; // nothing observed: nothing staged to discard
-    log.warn(
+    this.log.warn(
       {
-        serverId: this.serverId,
         scope,
         refreshTokenPresent: Boolean(this.data.tokens?.refresh_token),
       },
@@ -444,8 +437,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
     if (this.stopped) return Promise.resolve();
     if (this.callbackMode === 'gateway') {
       if (!this.callbackRouter) {
-        log.warn(
-          { serverId: this.serverId },
+        this.log.warn(
           'Skipping browser OAuth launch: oauth_callback_mode: gateway requires the gateway HTTP listener'
         );
         return Promise.resolve();
@@ -456,7 +448,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
     } else {
       const now = Date.now();
       if (now - this.browserOpenedAt < 30_000) {
-        log.debug({ serverId: this.serverId }, 'Skipping duplicate browser open (debounced)');
+        this.log.debug('Skipping duplicate browser open (debounced)');
         return Promise.resolve();
       }
       this.browserOpenedAt = now;
@@ -469,7 +461,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
       }
     }
 
-    log.info({ serverId: this.serverId }, 'Opening browser for OAuth authorization');
+    this.log.info('Opening browser for OAuth authorization');
     const cmd = process.platform === 'darwin' ? 'open' : 'xdg-open';
     execFile(cmd, [url.toString()]);
     return Promise.resolve();
@@ -617,21 +609,16 @@ export class FileOAuthProvider implements OAuthClientProvider {
         this.touched();
         const result = await this.persistGrant('adopt-successor');
         if (result !== 'persisted') return; // keep the orphan file until the adoption is durable
-        log.warn(
-          { serverId: this.serverId },
+        this.log.warn(
           'Adopted an OAuth successor grant left by a process that lost the writer lock mid-refresh'
         );
       } else {
         if (!(await this.store.archive(orphan.grant, 'orphan-successor'))) {
           // No durable copy elsewhere: keep the orphan file itself, try again next time.
-          log.warn(
-            { serverId: this.serverId },
-            'Could not archive an orphaned OAuth successor; keeping it parked'
-          );
+          this.log.warn('Could not archive an orphaned OAuth successor; keeping it parked');
           continue;
         }
-        log.warn(
-          { serverId: this.serverId },
+        this.log.warn(
           'Archived an orphaned OAuth successor that no longer matches the stored grant (kept in history)'
         );
       }
@@ -677,8 +664,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
           },
           'superseded-refresh'
         );
-        log.warn(
-          { serverId: this.serverId },
+        this.log.warn(
           'A different OAuth grant was stored while a refresh was in flight; kept the stored grant and archived the refresh result to history'
         );
         return 'superseded';
@@ -842,11 +828,11 @@ export class FileOAuthProvider implements OAuthClientProvider {
       });
 
       this.callbackServer.listen(this.callbackPort, '127.0.0.1', () => {
-        log.info({ port: this.callbackPort }, 'OAuth callback server listening');
+        this.log.info({ port: this.callbackPort }, 'OAuth callback server listening');
       });
 
       this.callbackServer.on('error', (err) => {
-        log.error('OAuth callback server error');
+        this.log.error('OAuth callback server error');
         reject(err);
         this.stopCallbackServer();
       });
@@ -933,7 +919,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
     try {
       result = await this.store.read();
     } catch (err) {
-      log.warn(
+      this.log.warn(
         { category: errorCategory(err) },
         'Could not read OAuth grant file; using the last state held in memory'
       );
@@ -942,7 +928,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
     // A mutation landed while the read was in flight: the read is stale, discard it.
     if (this.mutationGen !== generation || this.mutationGen !== this.persistedGen) return;
     if (result.corrupt) {
-      log.error(
+      this.log.error(
         'OAuth grant file is not valid JSON; leaving it untouched (it is backed up before any replacement)'
       );
     }
@@ -1004,14 +990,11 @@ export class FileOAuthProvider implements OAuthClientProvider {
       const { pending: _pending, exchange: _exchange, ...unsaved } = this.data;
       if (!(await this.preserve(unsaved, `unsaved-${reason}`))) {
         // preserve() keeps it in memory and retries; following the file is now safe.
-        log.warn(
-          { serverId: this.serverId },
-          'Unsaved OAuth state held in memory until it can be archived'
-        );
+        this.log.warn('Unsaved OAuth state held in memory until it can be archived');
       }
     }
-    log.warn(
-      { serverId: this.serverId, reason },
+    this.log.warn(
+      { reason },
       'OAuth grant file changed on disk (operator restore or another writer); following the file, unsaved in-memory state archived to history'
     );
     this.persistedGen = this.mutationGen;
@@ -1042,8 +1025,8 @@ export class FileOAuthProvider implements OAuthClientProvider {
       this.unpreserved.push({ grant, reason });
       this.persistFailing = true;
       this.schedulePersistenceRetry();
-      log.error(
-        { serverId: this.serverId, reason },
+      this.log.error(
+        { reason },
         'Could not write an OAuth grant copy anywhere; holding it in memory and retrying'
       );
       return false;
@@ -1075,9 +1058,8 @@ export class FileOAuthProvider implements OAuthClientProvider {
       // and following the file: its successor goes to the orphan journal for the owner to adopt.
       await this.save(reason, { keepOnConflict: Boolean(basis) });
       // Record the refresh chain without logging token values or token-derived fingerprints.
-      log.info(
+      this.log.info(
         {
-          serverId: this.serverId,
           reason,
           refreshTokenPresent: Boolean(this.data.tokens?.refresh_token),
           ...fields,
@@ -1102,12 +1084,12 @@ export class FileOAuthProvider implements OAuthClientProvider {
           this.persistedGen = this.mutationGen;
           this.persistFailing = false;
           this.diskRev = undefined;
-          log.warn(
+          this.log.warn(
             'Could not publish the refreshed OAuth grant (writer lock lost or a newer revision exists); parked the successor for adoption'
           );
           return 'handed_off';
         } catch (orphanError) {
-          log.warn(
+          this.log.warn(
             { category: errorCategory(orphanError) },
             'Could not park an OAuth successor for adoption; holding it in memory'
           );
@@ -1117,7 +1099,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
       }
       // The fresh token still works in this process. Do not make anyone re-run the token request:
       // with rotating refresh tokens that would spend the new token too. Retry only the disk write.
-      log.warn(
+      this.log.warn(
         { category: errorCategory(err) },
         'Could not persist OAuth tokens; holding them in memory and retrying storage'
       );
@@ -1145,10 +1127,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
       this.persistenceRetryTimer = undefined;
       void this.retryPersistenceNow().then((done) => {
         if (done) return;
-        log.warn(
-          { serverId: this.serverId },
-          'OAuth token persistence still unavailable; retrying'
-        );
+        this.log.warn('OAuth token persistence still unavailable; retrying');
         this.persistFailing = true;
         this.schedulePersistenceRetry();
       });
