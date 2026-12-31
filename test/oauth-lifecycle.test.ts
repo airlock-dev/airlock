@@ -57,7 +57,10 @@ const {
 } = await import('../src/pool/oauth-lock.js');
 
 type Client = InstanceType<typeof HttpMcpClient>;
-type Internals = { proactiveRefresh(): Promise<void> };
+type Internals = {
+  proactiveRefresh(): Promise<void>;
+  oauthProvider: InstanceType<typeof FileOAuthProvider>;
+};
 
 // ─── Fake OAuth world ────────────────────────────────────────────────────────────────────────────
 
@@ -622,11 +625,10 @@ describe('OAuth lifecycle — rotation and restarts', () => {
     expect(world.refreshReuseAttempts).toBe(0);
     expect(await callEcho(client)).toMatch(/^ok:/);
     expect(client.getOAuthHealth()).toMatchObject({ state: 'ok', consecutiveFailures: 0 });
-    // History is bounded and private (backups are written after each commit, asynchronously).
-    await vi.waitFor(async () =>
-      expect((await readdir(join(dir, '.history', ID))).length).toBe(HISTORY_LIMIT)
-    );
+    // The directory can reach the limit while a backup is still being renamed or pruned.
+    await (client as unknown as Internals).oauthProvider.store.flushHistory();
     const history = await readdir(join(dir, '.history', ID));
+    expect(history).toHaveLength(HISTORY_LIMIT);
     for (const file of history) {
       expect((await stat(join(dir, '.history', ID, file))).mode & 0o777).toBe(0o600);
     }
