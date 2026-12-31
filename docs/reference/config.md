@@ -380,6 +380,9 @@ clis:
   git:
     discovered: ./git-commands.yaml
     shell: /bin/bash
+    inherit_env: false
+    env:
+      GITHUB_TOKEN: '${GITHUB_TOKEN}'
     max_output_bytes: 30000
     commands:
       status:
@@ -399,11 +402,28 @@ clis:
 | `discovered`              | —       | YAML file produced by `airlock discover cli`                                                     |
 | `shell`                   | —       | Shell used to run commands                                                                       |
 | `cwd`                     | —       | Default working directory for every command                                                      |
+| `env`                     | —       | Extra environment for every command (`${VAR}` supported)                                         |
+| `inherit_env`             | `false` | `true` passes the entire gateway environment to commands (see below)                             |
 | `max_output_bytes`        | `30000` | Output cap per call                                                                              |
 | `commands.<name>.exec`    | —       | Command template; `{param}` placeholders are filled from parameters                              |
 | `commands.<name>.cwd`     | —       | Working directory for this command (overrides the CLI-level `cwd`)                               |
+| `commands.<name>.env`     | —       | Extra environment for this command, merged over the CLI-level `env`                              |
 | `commands.<name>.timeout` | `30`    | Timeout in **seconds**                                                                           |
 | `commands.<name>.params`  | `{}`    | `type` (`string`/`number`/`boolean`), `flag`, `positional`, `required`, `default`, `description` |
+
+**Upgrading** — CLI commands now receive only the variables stdio providers get
+plus `env`. That allowlist depends on the platform: `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, and
+`USER` on Linux and macOS, a longer system list on Windows. This covers inline, discovered, and
+sandboxed commands. It is set per CLI, so a discovered file cannot turn inheritance back on. An `env`
+in a discovered file is used literally (no `${VAR}` substitution) and cannot override a key of the
+CLI-level `env`.
+
+Pass required credentials explicitly through `env`, preferably on the individual command.
+Setting `inherit_env: true` restores legacy behavior and exposes all gateway environment variables,
+including any management secrets, to every command of that CLI.
+
+This limits what a command is handed. It is not isolation: an unsandboxed command still runs as the
+gateway's user and, on Linux, can read the gateway's environment through `/proc`.
 
 ## `apis`
 
@@ -951,7 +971,7 @@ agents:
 
 ## Environment variable substitution
 
-Any value of the form `${VAR_NAME}` is replaced with the corresponding environment variable at config load time. Substitution applies to secret-bearing fields: provider `env` and `headers`, OAuth `client_id` / `client_secret`, agent `token`, `server.api_secret`, `management_api.api_secret`, approval-provider credentials (including generic webhook `headers`), and API `auth` values. Other strings (for example provider `url`, `command`, `args`, and `exec.env`) are used literally.
+Any value of the form `${VAR_NAME}` is replaced with the corresponding environment variable at config load time. Substitution applies to secret-bearing fields: provider `env` and `headers`, `clis` `env` (CLI-level and inline commands), OAuth `client_id` / `client_secret`, agent `token`, `server.api_secret`, `management_api.api_secret`, approval-provider credentials (including generic webhook `headers`), and API `auth` values. Other strings (for example provider `url`, `command`, `args`, and `exec.env`) are used literally.
 
 ## Example configs
 
