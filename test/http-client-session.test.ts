@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HttpMcpClient } from '../src/pool/http-client.js';
 
 // Exercise the real SDK's distinction between a JSON-RPC error and an HTTP failure.
-function sessionProvider(expired: false | 404 | 400) {
+function sessionProvider(expired: false | 404 | 400, delaySecond?: Promise<void>) {
   let sessions = 0;
-  let executions = 0;
+  const executed: string[] = [];
   const attempts: (string | null)[] = [];
   vi.stubGlobal('fetch', async (_url: string | URL, init: RequestInit) => {
     if (init.method !== 'POST') return new Response(null, { status: 405 });
@@ -29,10 +29,11 @@ function sessionProvider(expired: false | 404 | 400) {
 
     const session = new Headers(init.headers).get('mcp-session-id');
     attempts.push(session);
+    if (session === 'session-1' && params.name === 'send_message') await delaySecond;
     if (expired === 400 && session === 'session-1')
       return new Response('No valid session ID provided', { status: 400 });
     if (expired && session === 'session-1') return new Response('Not Found', { status: 404 });
-    executions++;
+    executed.push(params.name);
     return Response.json({
       jsonrpc: '2.0',
       id,
@@ -41,12 +42,49 @@ function sessionProvider(expired: false | 404 | 400) {
         : { error: { code: -32000, message: 'Session not found' } }),
     });
   });
-  return { attempts, executions: () => executions };
+  return { attempts, executed, sessions: () => sessions };
 }
 
 describe('HTTP tool session recovery', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('shares a single reconnect across concurrent 404s and executes each write once', async () => {
+    const provider = sessionProvider(404);
+    const client = new HttpMcpClient('test', 'https://example.invalid/mcp');
+    try {
+      await client.connect();
+      await Promise.all([client.callTool('send_email', {}), client.callTool('send_message', {})]);
+      expect(provider.sessions()).toBe(2);
+      expect(provider.attempts).toEqual(['session-1', 'session-1', 'session-2', 'session-2']);
+      expect(provider.executed.sort()).toEqual(['send_email', 'send_message']);
+    } finally {
+      await client.stop();
+    }
+  });
+
+  it('reuses the replacement when a second 404 arrives after recovery', async () => {
+    let release!: () => void;
+    const provider = sessionProvider(
+      404,
+      new Promise<void>((resolve) => {
+        release = resolve;
+      })
+    );
+    const client = new HttpMcpClient('test', 'https://example.invalid/mcp');
+    try {
+      await client.connect();
+      const late = client.callTool('send_message', {});
+      await client.callTool('send_email', {});
+      release();
+      await late;
+      expect(provider.sessions()).toBe(2);
+      expect(provider.executed).toEqual(['send_email', 'send_message']);
+    } finally {
+      release();
+      await client.stop();
+    }
   });
 
   it('replaces a stale session after HTTP 400 without retrying the original write', async () => {
@@ -80,7 +118,7 @@ describe('HTTP tool session recovery', () => {
           await expect(call).rejects.toThrow('Session not found');
           expect(provider.attempts).toEqual(['session-1']);
         }
-        expect(provider.executions()).toBe(1);
+        expect(provider.executed).toEqual(['send_email']);
       } finally {
         await client.stop();
       }

@@ -169,6 +169,7 @@ export class HttpMcpClient {
 
   private awaitingAuth = false;
   private connecting = false;
+  private sessionReconnect?: Promise<void>;
   private reconnectExhausted = false;
   private lastError?: string;
   /** Sticky until a successful reconnect; unlike awaitingAuth it survives callback/listener errors. */
@@ -1139,30 +1140,39 @@ export class HttpMcpClient {
         if (!transport?.sessionId || !(err instanceof SdkHttpError)) throw err;
         replay = err.status === 404;
         if (!replay && (err.status !== 400 || !isInvalidSessionError(err))) throw err;
-        // A concurrent request may already have replaced the stale transport.
-        if (this.transport !== transport) throw err;
       } else if (!isInvalidSessionError(err)) throw err;
-      log.warn(
-        { id: this.id, operation, reason: friendlyError(err) },
-        'HTTP MCP session invalid, reconnecting'
-      );
-      this.ready = false;
-      this.client?.closeEventStreams?.('events/stream: upstream session invalid, reconnecting');
-      const oldTransport = this.transport;
-      if (oldTransport) oldTransport.onclose = undefined;
-      await oldTransport
-        ?.close()
-        .catch((closeErr) =>
-          log.debug({ id: this.id, reason: friendlyError(closeErr) }, 'HTTP MCP close failed')
-        );
+
+      // Join recovery in progress. A late response must never close the replacement session.
+      if (!this.sessionReconnect && this.transport === transport) {
+        this.sessionReconnect = this.reconnectSession(operation, err).finally(() => {
+          this.sessionReconnect = undefined;
+        });
+      }
       try {
-        await this.connect();
+        await this.sessionReconnect;
       } catch (connectError) {
         throw replay ? connectError : err;
       }
       if (!replay) throw err;
       return fn();
     }
+  }
+
+  private async reconnectSession(operation: string, err: unknown): Promise<void> {
+    log.warn(
+      { id: this.id, operation, reason: friendlyError(err) },
+      'HTTP MCP session invalid, reconnecting'
+    );
+    this.ready = false;
+    this.client?.closeEventStreams?.('events/stream: upstream session invalid, reconnecting');
+    const oldTransport = this.transport;
+    if (oldTransport) oldTransport.onclose = undefined;
+    await oldTransport
+      ?.close()
+      .catch((closeErr) =>
+        log.debug({ id: this.id, reason: friendlyError(closeErr) }, 'HTTP MCP close failed')
+      );
+    await this.connect();
   }
 
   async stop(): Promise<void> {
