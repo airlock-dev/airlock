@@ -34,6 +34,7 @@ import {
   refreshGrant,
   type RefreshOutcome,
 } from './oauth-refresh.js';
+import { errorCategory } from '../util/error-category.js';
 import { childLogger } from '../util/logger.js';
 import { VERSION } from '../version.js';
 import { upstreamClientCapabilities } from '../mcp-apps/ui.js';
@@ -374,7 +375,7 @@ export class HttpMcpClient {
         this.startOAuthFlow();
         return;
       }
-      log.error({ id: this.id }, 'MCP HTTP connect failed');
+      log.error({ id: this.id, category: errorCategory(err) }, 'MCP HTTP connect failed');
       throw err;
     }
   }
@@ -511,6 +512,7 @@ export class HttpMcpClient {
             trigger,
             consecutiveFailures: this.refreshFailures,
             issuerChanged: Boolean(outcome.issuerChange),
+            category: errorCategory(outcome),
           },
           'OAuth issuer rejected the stored refresh grant; grant kept on disk, refresh will be retried with backoff'
         );

@@ -2,8 +2,8 @@ import { expect, it } from 'vitest';
 import { createHttpServer } from '../src/security/http-server.js';
 
 it('limits requests across routes by socket IP before parsing, independently per listener', async () => {
-  const app = createHttpServer(2);
-  const other = createHttpServer(2);
+  const app = createHttpServer({ max: 2 });
+  const other = createHttpServer({ max: 2 });
   app.get('/a', () => 'ok');
   app.post('/b', () => 'ok');
   other.get('/a', () => 'ok');
@@ -22,5 +22,28 @@ it('limits requests across routes by socket IP before parsing, independently per
     expect((await other.inject('/a')).statusCode).toBe(200);
   } finally {
     await Promise.all([app.close(), other.close()]);
+  }
+});
+
+it('isolates clients behind an explicitly trusted proxy and ignores forged earlier hops', async () => {
+  const app = createHttpServer({ max: 1, trustedProxies: ['192.0.2.10'] });
+  app.get('/', (req, reply) =>
+    req.headers.authorization === 'Bearer example' ? 'ok' : reply.code(401).send()
+  );
+  const request = (ip: string, authenticated = false) =>
+    app.inject({
+      url: '/',
+      remoteAddress: '192.0.2.10',
+      headers: {
+        'x-forwarded-for': ip,
+        ...(authenticated ? { authorization: 'Bearer example' } : {}),
+      },
+    });
+  try {
+    expect((await request('192.0.2.11')).statusCode).toBe(401);
+    expect((await request('192.0.2.12, 192.0.2.11')).statusCode).toBe(429);
+    expect((await request('192.0.2.12', true)).statusCode).toBe(200);
+  } finally {
+    await app.close();
   }
 });

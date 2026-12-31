@@ -393,7 +393,6 @@ async function doRefresh(
       }
     } else if (known) {
       log.warn(
-        { serverId },
         'OAuth discovery failed; refreshing with the last known-good authorization server metadata'
       );
     }
@@ -419,7 +418,6 @@ async function doRefresh(
     }
     if (issuerChange) {
       log.warn(
-        { serverId },
         known
           ? 'OAuth authorization server issuer changed; refreshing at the known-good endpoint first, the new issuer only if that one rejects the grant or is gone'
           : 'OAuth authorization server issuer changed; refreshing against the advertised issuer (stored grant kept)'
@@ -554,7 +552,7 @@ async function doRefresh(
       };
     }
     if (migrated) {
-      log.info({ serverId }, 'OAuth refresh succeeded against the new issuer; grant re-stamped');
+      log.info('OAuth refresh succeeded against the new issuer; grant re-stamped');
     }
     return {
       kind: 'refreshed',

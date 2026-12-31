@@ -877,7 +877,9 @@ aliases) in direct calls, pending approvals, `airlock/request_approval` plans, a
 
 ## `server`
 
-Each gateway, management, stdio helper, and configure-web HTTP listener allows 1,200 requests per minute per source IP across all routes. Excess requests receive HTTP 429 with a `Retry-After` header. Clients behind the same reverse proxy share its budget. Airlock uses the socket address and ignores forwarded IP headers for this limit. Tool execution limits apply separately.
+Each gateway, management, stdio helper, and configure-web HTTP listener allows 1,200 requests per minute per source IP across all routes. Excess requests receive HTTP 429 with a `Retry-After` header. Tool execution limits apply separately.
+
+By default, clients behind the same proxy share its budget, so anonymous traffic can block other clients. For the gateway and management listeners, list the exact IP addresses of trusted reverse proxies in `server.trusted_proxies` (for example, `["192.0.2.10"]`) and restart Airlock. Only list proxies you control that overwrite or append the actual client address to `X-Forwarded-For`. Fastify walks the chain from the socket back to the first untrusted address. Leave this unset for direct connections.
 
 Gateway server settings (used in non-stdio mode).
 

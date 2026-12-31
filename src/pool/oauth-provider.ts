@@ -9,6 +9,7 @@ import type {
   OAuthDiscoveryState,
   OAuthTokens,
 } from '@modelcontextprotocol/client';
+import { errorCategory } from '../util/error-category.js';
 import { childLogger } from '../util/logger.js';
 import { adaptiveExpiryBuffer } from './oauth-timing.js';
 import {
@@ -931,9 +932,9 @@ export class FileOAuthProvider implements OAuthClientProvider {
     let result: Awaited<ReturnType<OAuthGrantStore['read']>>;
     try {
       result = await this.store.read();
-    } catch {
+    } catch (err) {
       log.warn(
-        { serverId: this.serverId },
+        { category: errorCategory(err) },
         'Could not read OAuth grant file; using the last state held in memory'
       );
       return;
@@ -942,7 +943,6 @@ export class FileOAuthProvider implements OAuthClientProvider {
     if (this.mutationGen !== generation || this.mutationGen !== this.persistedGen) return;
     if (result.corrupt) {
       log.error(
-        { serverId: this.serverId },
         'OAuth grant file is not valid JSON; leaving it untouched (it is backed up before any replacement)'
       );
     }
@@ -1103,15 +1103,12 @@ export class FileOAuthProvider implements OAuthClientProvider {
           this.persistFailing = false;
           this.diskRev = undefined;
           log.warn(
-            { serverId: this.serverId, reason },
             'Could not publish the refreshed OAuth grant (writer lock lost or a newer revision exists); parked the successor for adoption'
           );
           return 'handed_off';
-        } catch {
+        } catch (orphanError) {
           log.warn(
-            {
-              serverId: this.serverId,
-            },
+            { category: errorCategory(orphanError) },
             'Could not park an OAuth successor for adoption; holding it in memory'
           );
         }
@@ -1121,7 +1118,7 @@ export class FileOAuthProvider implements OAuthClientProvider {
       // The fresh token still works in this process. Do not make anyone re-run the token request:
       // with rotating refresh tokens that would spend the new token too. Retry only the disk write.
       log.warn(
-        { serverId: this.serverId, reason, ...fields },
+        { category: errorCategory(err) },
         'Could not persist OAuth tokens; holding them in memory and retrying storage'
       );
       this.persistFailing = true;

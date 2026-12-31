@@ -4,6 +4,7 @@ import { hostname, uptime } from 'os';
 import { join } from 'path';
 import { performance } from 'perf_hooks';
 import { randomUUID } from 'crypto';
+import { errorCategory } from '../util/error-category.js';
 import { childLogger } from '../util/logger.js';
 
 const log = childLogger('oauth-lock');
@@ -276,7 +277,7 @@ export class OAuthWriterLock {
     this.acquiring = fn()
       .catch((err: unknown) => {
         this.lastProblem = err instanceof Error ? err.message : String(err);
-        log.warn('OAuth writer lock check failed');
+        log.warn({ category: errorCategory(err) }, 'OAuth writer lock check failed');
         return false;
       })
       .finally(() => {

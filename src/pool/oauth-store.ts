@@ -8,6 +8,7 @@ import type {
 } from '@modelcontextprotocol/client';
 import { atomicWritePrivateFile } from '../util/atomic-file.js';
 import { setLockAcquiredHook, writerLockFor, type OAuthWriterLock } from './oauth-lock.js';
+import { errorCategory } from '../util/error-category.js';
 import { childLogger } from '../util/logger.js';
 
 const log = childLogger('oauth-store');
@@ -656,7 +657,7 @@ export class OAuthGrantStore {
       } catch (err) {
         if (opts.required) throw err;
         log.warn(
-          { serverId: this.serverId },
+          { category: errorCategory(err) },
           'Could not update the OAuth grant mirror file (the grant revision itself is durable)'
         );
       }
@@ -711,8 +712,8 @@ export class OAuthGrantStore {
         await this.writeHistoryFile(join(this.historyDir, `${version}.json`), raw);
         await this.prune();
         return true;
-      } catch {
-        log.warn({ serverId: this.serverId }, 'Could not back up an OAuth grant version');
+      } catch (err) {
+        log.warn({ category: errorCategory(err) }, 'Could not back up an OAuth grant version');
         return false;
       }
     });
