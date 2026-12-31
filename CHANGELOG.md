@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.1](https://github.com/airlock-dev/airlock/compare/airlock-bot-v0.5.0...airlock-bot-v0.5.1) (2026-12-31)
+
+
+### Features
+
+* **approvals:** grant exactly the approved call (scope `call`) ([f9e6873](https://github.com/airlock-dev/airlock/commit/f9e6873b2ab6a1faa2cb78f781eb6057c1394874))
+* **approvals:** offer exact-call grants in the companions and web dashboard ([3cfa6dd](https://github.com/airlock-dev/airlock/commit/3cfa6ddb6b05e30a7550a77cbbdc193f48724d4d))
+* **approvals:** offer exact-call grants on iOS, macOS and web ([b69c8e8](https://github.com/airlock-dev/airlock/commit/b69c8e82afcb9b0a2deeeb45be7eef33fa01615c))
+
+
+### Bug Fixes
+
+* **approvals:** consume the one-use async retry before reusable call grants ([87c32b2](https://github.com/airlock-dev/airlock/commit/87c32b2fe07f1e791ddab567bf9cf9f28aea98b0))
+* **approvals:** describe reusable exact-call grants without implying a single use ([a74c0d8](https://github.com/airlock-dev/airlock/commit/a74c0d811fdd90fbae59eddf7aceea4392560d26))
+* **openclaw:** use the host SDK as an optional peer ([f3b8721](https://github.com/airlock-dev/airlock/commit/f3b87212203ad5ea46260241dce9fb70e7fd73ce))
+* **openclaw:** use the host SDK as an optional peer ([d3af6e8](https://github.com/airlock-dev/airlock/commit/d3af6e81dc533be16a370e80a45c6cabf1ad0f9e))
+
 ## [0.5.0](https://github.com/airlock-dev/airlock/compare/airlock-bot-v0.4.2...airlock-bot-v0.5.0) (2026-12-31)
 
 
