@@ -95,6 +95,8 @@ export interface EventRequestContext {
   agentConfig: AgentConfig;
   requestId: string | number;
   downstreamSessionId?: string;
+  /** Session id as the agent sent it, shown to the approver; never used for matching. */
+  agentSuppliedSessionId?: string;
   httpReq?: Request;
   signal?: AbortSignal;
   notify: (notification: Notification) => Promise<void>;
@@ -944,6 +946,7 @@ export class EventService {
       tier: 'read',
       escalated: false,
       ...(ctx.downstreamSessionId ? { sessionId: ctx.downstreamSessionId } : {}),
+      ...(ctx.agentSuppliedSessionId ? { agentSuppliedSessionId: ctx.agentSuppliedSessionId } : {}),
     };
 
     const grant = hitlEngine.consumeGrant(subject);

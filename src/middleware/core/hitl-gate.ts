@@ -39,7 +39,7 @@ function errorResponse(message: string): ToolCallResponse {
 
 /** What the grant store and approval UIs need to know about this call. */
 export function approvalSubjectFor(ctx: ToolCallContext): ApprovalSubject {
-  const sessionId = ctx.meta.downstreamSessionId;
+  const { downstreamSessionId: sessionId, agentSuppliedSessionId } = ctx.meta;
   const uploadBindings = ctx.meta.uploadFingerprintBindings as
     | UploadFingerprintBinding[]
     | undefined;
@@ -57,6 +57,7 @@ export function approvalSubjectFor(ctx: ToolCallContext): ApprovalSubject {
     provider: providerIdForTool(ctx.toolName),
     tier: ctx.deps.registry.toolTier?.(ctx.agentId, ctx.toolName) ?? 'destructive',
     ...(typeof sessionId === 'string' ? { sessionId } : {}),
+    ...(typeof agentSuppliedSessionId === 'string' ? { agentSuppliedSessionId } : {}),
     escalated: ctx.meta.needsApproval === true,
     ...(detectorEscalated ? { detectorEscalated: true } : {}),
   };
