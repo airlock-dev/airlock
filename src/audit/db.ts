@@ -10,7 +10,8 @@ export interface AuditEntry {
   //   'received'   — request entered the pipeline
   //   'dispatched' — passed policy, handed to the downstream (last checkpoint before a hang)
   //   terminal     — 'success' | 'error' | 'denied' | 'arg_policy_denied' |
-  //                  'hitl_approved' | 'hitl_denied' | 'hitl_timeout' | 'hitl_disconnected'
+  //                  'hitl_approved' | 'hitl_denied' | 'hitl_timeout' | 'hitl_disconnected' |
+  //                  'hitl_cancelled'
   // A request_id with 'received'/'dispatched' but no terminal row is a call still in flight (or hung).
   result: string;
   error?: string;

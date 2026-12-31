@@ -91,6 +91,10 @@ export const api = {
       options.reviewToken ? { reviewToken: options.reviewToken } : undefined
     );
   },
+  beginConfirmation: (id: string) =>
+    post<{ reviewToken: string; delayMs: number }>(`/approval-preview/${encodeURIComponent(id)}`, {
+      confirm: true,
+    }),
   approvalPreview: (id: string) =>
     post<Record<string, unknown>>(`/approval-preview/${encodeURIComponent(id)}`),
   chat: (messages: ChatMessage[]) =>

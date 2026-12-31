@@ -152,6 +152,7 @@ export class TuiHitlProvider implements HitlProvider {
 
     if ((key === 'a' || key === 't') && pending[this.selected]?.req.kind === 'result') return;
 
+    if ((key === 'a' || key === 't') && pending[this.selected]?.req.risk?.confirm) return;
     // t = approve and allow this tool for 15 minutes
     if (key === 't') {
       const item = pending[this.selected];
@@ -225,6 +226,10 @@ export class TuiHitlProvider implements HitlProvider {
             `  ${DIM}[${item.req.code}]${RESET}`
         );
         lines.push(`${selected ? '     ' : '     '}${DIM}${args}${RESET}`);
+        if (item.req.risk)
+          lines.push(
+            `  ${item.req.risk.level.toUpperCase()} RISK · ${item.req.risk.reasons.join(', ')}${item.req.risk.confirm ? ' · Confirm in dashboard or companion' : ''}`
+          );
         if (item.req.kind === 'result')
           lines.push(
             '     Open the dashboard or companion to review and share. Press d to withhold.'

@@ -58,12 +58,15 @@ struct PlanEntriesView: View {
     var maxVisible: Int? = nil
     var fontSize: CGFloat = 11
 
+    @State private var clipped = false
+
     private var visible: [PlanEntry] {
         guard let maxVisible else { return entries }
         return Array(entries.prefix(maxVisible))
     }
 
     var body: some View {
+        let summaries = maxVisible.map { _ in visible.map { ApprovalArgumentSummary($0.args, maxRows: 3) } } ?? []
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(visible.enumerated()), id: \.offset) { index, entry in
                 if index > 0 {
@@ -73,25 +76,17 @@ struct PlanEntriesView: View {
                     Text("\(index + 1).")
                         .font(.system(size: fontSize, design: .monospaced))
                         .foregroundStyle(.tertiary)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: maxVisible == nil ? 2 : 6) {
                         Text(entry.tool)
                             .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
                         if entry.args.isEmpty {
                             Text("No arguments")
                                 .font(.system(size: fontSize - 1))
                                 .foregroundStyle(.tertiary)
-                        }
-                        ForEach(entry.argRows, id: \.key) { row in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(row.key)
-                                    .foregroundStyle(.tertiary)
-                                Text(row.value)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(maxVisible == nil ? 6 : 2)
-                                    .truncationMode(.tail)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .font(.system(size: fontSize - 1, design: .monospaced))
+                        } else if maxVisible != nil {
+                            ApprovalArgumentRows(summary: summaries[index])
+                        } else {
+                            detailRows(for: entry)
                         }
                     }
                 }
@@ -102,8 +97,26 @@ struct PlanEntriesView: View {
                 Text("+ \(entries.count - visible.count) more — View Details for all")
                     .font(.system(size: max(fontSize - 1, 9)))
                     .foregroundStyle(.secondary)
+            } else if maxVisible != nil && (clipped || summaries.contains(where: \.isTruncated)) {
+                Text("More in View Details")
+                    .font(.system(size: max(fontSize - 1, 9)))
+                    .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onPreferenceChange(ClippedArgument.self) { clipped = $0 }
+    }
+
+    private func detailRows(for entry: PlanEntry) -> some View {
+        ForEach(entry.argRows, id: \.key) { row in
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(row.key)
+                    .foregroundStyle(.tertiary)
+                Text(row.value)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: fontSize - 1, design: .monospaced))
+        }
     }
 }
