@@ -1134,9 +1134,13 @@ export class HttpMcpClient {
       }
       // A tool may already have run when its application reports "session not found".
       // Only a transport 404 for an established MCP session warrants replaying it.
+      let replay = true;
       if (operation === 'callTool') {
-        if (!transport?.sessionId || !(err instanceof SdkHttpError) || err.status !== 404)
-          throw err;
+        if (!transport?.sessionId || !(err instanceof SdkHttpError)) throw err;
+        replay = err.status === 404;
+        if (!replay && (err.status !== 400 || !isInvalidSessionError(err))) throw err;
+        // A concurrent request may already have replaced the stale transport.
+        if (this.transport !== transport) throw err;
       } else if (!isInvalidSessionError(err)) throw err;
       log.warn(
         { id: this.id, operation, reason: friendlyError(err) },
@@ -1151,7 +1155,12 @@ export class HttpMcpClient {
         .catch((closeErr) =>
           log.debug({ id: this.id, reason: friendlyError(closeErr) }, 'HTTP MCP close failed')
         );
-      await this.connect();
+      try {
+        await this.connect();
+      } catch (connectError) {
+        throw replay ? connectError : err;
+      }
+      if (!replay) throw err;
       return fn();
     }
   }

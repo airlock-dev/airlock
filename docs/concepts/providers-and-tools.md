@@ -37,7 +37,8 @@ providers:
 For streamable HTTP session recovery, Airlock retries a tool call once when the
 provider returns HTTP 404 for an established MCP session. A JSON-RPC error or
 an HTTP 400 mentioning a missing session can arrive after a tool has run.
-Airlock returns that error without replaying the call. Check the upstream
+Airlock returns that error without replaying the call. For a stale-session HTTP 400,
+it also reconnects for future requests. Check the upstream
 outcome before manually retrying a write.
 
 ### Built-in providers

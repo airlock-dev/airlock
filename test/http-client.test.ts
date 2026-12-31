@@ -446,7 +446,7 @@ describe('HttpMcpClient — stale Streamable HTTP session recovery', () => {
     ['session-1', new Error('Session not found: stale-id')],
     [
       'session-1',
-      new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'No valid session ID provided', {
+      new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'Invalid arguments', {
         status: 400,
       }),
     ],
@@ -468,6 +468,23 @@ describe('HttpMcpClient — stale Streamable HTTP session recovery', () => {
     await expect(client.callTool('send_email', {})).rejects.toBe(error);
     expect(clientInstances[0].callTool).toHaveBeenCalledTimes(1);
     expect(transportInstances).toHaveLength(1);
+  });
+
+  it('preserves the original session 400 if reconnect fails', async () => {
+    clientConnectCallCount = 1;
+    const client = new HttpMcpClient('plain', 'https://mcp.example.com/mcp');
+    await client.connect();
+    transportInstances[0].sessionId = 'session-1';
+    const error = new SdkHttpError(
+      SdkErrorCode.ClientHttpNotImplemented,
+      'No valid session ID provided',
+      { status: 400 }
+    );
+    clientInstances[0].callTool.mockRejectedValueOnce(error);
+    const reconnect = vi.spyOn(client, 'connect').mockRejectedValueOnce(new Error('offline'));
+    await expect(client.callTool('send_email', {})).rejects.toBe(error);
+    expect(reconnect).toHaveBeenCalledTimes(1);
+    expect(clientInstances[0].callTool).toHaveBeenCalledTimes(1);
   });
 
   it('reconnects and retries callTool once on a transport 404 with a session', async () => {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HttpMcpClient } from '../src/pool/http-client.js';
 
 // Exercise the real SDK's distinction between a JSON-RPC error and an HTTP failure.
-function sessionProvider(expired: boolean) {
+function sessionProvider(expired: false | 404 | 400) {
   let sessions = 0;
   let executions = 0;
   const attempts: (string | null)[] = [];
@@ -29,6 +29,8 @@ function sessionProvider(expired: boolean) {
 
     const session = new Headers(init.headers).get('mcp-session-id');
     attempts.push(session);
+    if (expired === 400 && session === 'session-1')
+      return new Response('No valid session ID provided', { status: 400 });
     if (expired && session === 'session-1') return new Response('Not Found', { status: 404 });
     executions++;
     return Response.json({
@@ -47,7 +49,23 @@ describe('HTTP tool session recovery', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each([false, true])(
+  it('replaces a stale session after HTTP 400 without retrying the original write', async () => {
+    const provider = sessionProvider(400);
+    const client = new HttpMcpClient('test', 'https://example.invalid/mcp');
+    try {
+      await client.connect();
+      await expect(client.callTool('send_email', {})).rejects.toThrow(
+        'No valid session ID provided'
+      );
+      expect(provider.attempts).toEqual(['session-1']);
+      await expect(client.callTool('get_status', {})).resolves.toMatchObject({ content: [] });
+      expect(provider.attempts).toEqual(['session-1', 'session-2']);
+    } finally {
+      await client.stop();
+    }
+  });
+
+  it.each([false, 404] as const)(
     'executes a write once (expired transport session: %s)',
     async (expired) => {
       const provider = sessionProvider(expired);
