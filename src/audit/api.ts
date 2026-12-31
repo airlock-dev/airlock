@@ -1,14 +1,15 @@
 import type { FastifyInstance } from 'fastify';
+import type { AuditQuery } from './db.js';
 import type { AuditLogger } from './logger.js';
 import { checkRequestSecurity, type RequestSecurityOptions } from '../security/request.js';
 
 const MAX_REQUEST_IDS = 200;
 
 /** `?before=<id>` (keyset paging) and `?request_id=<id>[,<id>…]` (rows of these calls). */
-export function parsePage(
+function parsePage(
   query: Record<string, unknown>
-): { before?: number; requestIds?: string[] } | { error: string } {
-  const out: { before?: number; requestIds?: string[] } = {};
+): Pick<AuditQuery, 'before' | 'requestIds'> | { error: string } {
+  const out: Pick<AuditQuery, 'before' | 'requestIds'> = {};
   if (query.before !== undefined) {
     const before =
       typeof query.before === 'string' && /^\d+$/.test(query.before) ? +query.before : 0;
@@ -32,11 +33,11 @@ export async function auditApiPlugin(
   app: FastifyInstance,
   opts: {
     auditLogger: AuditLogger;
-	    secret?: string;
-	    authRequired?: boolean;
-	    allowedOrigins?: string[];
-	    getRequestSecurity?: () => RequestSecurityOptions;
-	  }
+    secret?: string;
+    authRequired?: boolean;
+    allowedOrigins?: string[];
+    getRequestSecurity?: () => RequestSecurityOptions;
+  }
 ): Promise<void> {
   const { auditLogger } = opts;
 

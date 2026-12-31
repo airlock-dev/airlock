@@ -21,6 +21,18 @@ export interface AuditEntry {
   request_id?: string;
 }
 
+/** Filters for {@link AuditDb.queryAudit}. Rows always come back newest first, by `id`. */
+export interface AuditQuery {
+  agent?: string;
+  tool?: string;
+  since?: string;
+  limit?: number;
+  /** Only rows with a smaller id: pass the last id of the previous page to get the next one. */
+  before?: number;
+  /** Only rows of these calls. */
+  requestIds?: string[];
+}
+
 export interface HitlQueueEntry {
   id: string;
   code: string;
@@ -282,16 +294,7 @@ export class AuditDb {
     });
   }
 
-  queryAudit(filters: {
-    agent?: string;
-    tool?: string;
-    since?: string;
-    limit?: number;
-    /** Only rows with a smaller id (keyset paging). */
-    before?: number;
-    /** Only rows of these calls. */
-    requestIds?: string[];
-  }): AuditEntry[] {
+  queryAudit(filters: AuditQuery): AuditEntry[] {
     const conditions: string[] = [];
     const params: Record<string, unknown> = {};
 
@@ -320,13 +323,12 @@ export class AuditDb {
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-    // Paging needs a strict order; several rows can share one ts, never an id.
-    const order = filters.before !== undefined || filters.requestIds ? 'id' : 'ts';
     const limit = clampLimit(filters.limit, 100, 10000);
     params.limit = limit;
 
+    // `before` cuts by id, so every page has to be ordered by id too. Unlike ts, it is unique.
     return this.db
-      .prepare(`SELECT * FROM audit_log ${where} ORDER BY ${order} DESC LIMIT @limit`)
+      .prepare(`SELECT * FROM audit_log ${where} ORDER BY id DESC LIMIT @limit`)
       .all(params) as AuditEntry[];
   }
 

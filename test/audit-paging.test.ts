@@ -69,12 +69,23 @@ describe('audit paging', () => {
     expect(seen).toEqual([7, 6, 5, 4, 3, 2, 1]);
   });
 
-  it('orders by id even when timestamps disagree', async () => {
-    const db = (logger as unknown as { db: { db: { prepare(s: string): { run(): void } } } }).db.db;
-    db.prepare("UPDATE audit_log SET ts = '2099-01-01T00:00:00.000Z' WHERE id = 2").run();
-    expect(await ids(`?before=${all}&limit=2`)).toEqual([7, 6]);
-    expect((await ids('?limit=1'))[0]).toBe(2); // unchanged without the new parameters
-  });
+  it.each([1, 2, 3, 7])(
+    'walks every row once from the first page on when timestamps are out of order (limit %i)',
+    async (limit) => {
+      const db = (logger as unknown as { db: { db: { prepare(s: string): { run(): void } } } }).db
+        .db;
+      db.prepare("UPDATE audit_log SET ts = '2099-01-01T00:00:00.000Z' WHERE id = 2").run();
+      db.prepare("UPDATE audit_log SET ts = '2001-01-01T00:00:00.000Z' WHERE id = 6").run();
+
+      const seen: number[] = [];
+      let page = await ids(`?limit=${limit}`);
+      while (page.length > 0) {
+        seen.push(...page);
+        page = await ids(`?limit=${limit}&before=${page.at(-1)}`);
+      }
+      expect(seen).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    }
+  );
 
   it('request_id returns all rows of these calls', async () => {
     expect(await ids('?request_id=a')).toEqual([5, 3, 1]);
@@ -119,7 +130,7 @@ describe('audit paging', () => {
     }
   });
 
-  it('is unchanged without the new parameters', async () => {
+  it('returns the same rows and fields without the new parameters', async () => {
     const res = await get('');
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(7);

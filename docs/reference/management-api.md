@@ -402,9 +402,10 @@ enters the pipeline, `dispatched` when it is handed downstream, then a terminal
 `hitl_code` is the approval code when the call went through approval. `since`
 compares against `ts`.
 
-To page through the whole log, pass the smallest `id` of the previous page as `before`. Entries are
-ordered by `id`, so no row is skipped or repeated even when several share one `ts`. `request_id`
-returns every row of the given calls, for example to show how a call was decided.
+Entries are always ordered by `id`, newest first. To page through the log, start without `before`,
+then pass the last `id` of each page as `before` for the next one. Every row appears once, even when
+timestamps are equal or out of order. `request_id` returns every row of the given calls, for example
+to show how a call was decided.
 
 ### `GET /events`
 
