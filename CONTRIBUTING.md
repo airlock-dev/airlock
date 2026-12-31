@@ -50,6 +50,12 @@ Use `npx prettier --check` with the paths you changed. For documentation changes
 `npm run docs:build`. The [CI workflow](.github/workflows/ci.yml) lists the example configuration checks.
 Some integration tests start local HTTP servers or child processes.
 
+For the OpenClaw bridge, run `npx vitest run test/openclaw-plugin.test.ts` from the root.
+OpenClaw provides the host API. The bridge imports its SDK only for types, so the test
+suite runs without installing the host. To check against a particular SDK, run
+`npm install --no-save --package-lock=false openclaw@<version>` in `extensions/openclaw`,
+replacing `<version>` with the host version you support.
+
 ## Open a pull request
 
 Link the issue, explain the behavior before and after, and list the checks you ran and any failures.
