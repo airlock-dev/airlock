@@ -519,7 +519,7 @@ export class HitlEngine implements ApprovalApi {
     maxUses?: number;
   }): Grant {
     if (params.scope.kind === 'call') {
-      throw new GrantSpecError('call grants are created by plans and async approvals only');
+      throw new GrantSpecError('call grants are created from an approval or a plan only');
     }
     if (params.maxUses !== undefined && (!Number.isInteger(params.maxUses) || params.maxUses < 1)) {
       throw new GrantSpecError('maxUses must be a whole number of at least 1');
@@ -751,6 +751,8 @@ export class HitlEngine implements ApprovalApi {
       );
     }
     switch (spec.scope) {
+      case 'call':
+        return { kind: 'call', tool: subject.tool, fingerprint: subject.fingerprint };
       case 'tool':
         return { kind: 'tool', tool: subject.tool };
       case 'tier': {

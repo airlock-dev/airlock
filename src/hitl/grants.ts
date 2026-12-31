@@ -32,7 +32,7 @@ export function tierCovers(grantTier: ToolTier, toolTier: ToolTier): boolean {
 
 /** What a grant covers. */
 export type GrantScope =
-  /** One exact call: tool + canonical args fingerprint. Created by plans and async approvals. */
+  /** One exact call: tool + canonical args fingerprint. */
   | { kind: 'call'; tool: string; fingerprint: string; risk?: string }
   /** Any call to one tool. */
   | { kind: 'tool'; tool: string }
@@ -78,8 +78,8 @@ export interface ApprovalSubject {
   agentSuppliedSessionId?: string;
   /**
    * True when something other than the allowlist demanded approval (a detector, command policy,
-   * exec policy). Broad grants never cover escalated calls; only an exact `call` grant does,
-   * because the operator saw those exact arguments.
+   * exec policy). Broad grants never cover escalated calls. Only the exact `call` grant of an async
+   * approval or a plan does; one an operator widened from an unflagged approval does not.
    */
   escalated: boolean;
   /**
@@ -92,7 +92,8 @@ export interface ApprovalSubject {
 
 /** An operator's request to turn an approval into a grant. */
 export interface GrantSpec {
-  scope: 'tool' | 'tier' | 'provider' | 'profile';
+  /** `call` covers only this tool with exactly these arguments. */
+  scope: 'call' | 'tool' | 'tier' | 'provider' | 'profile';
   /** For scope=tier: which tier to cover (default: the request's own tier, capped at write). */
   tier?: 'read' | 'write';
   /** For scope=tier: limit to the request's provider (default true). */
@@ -272,6 +273,8 @@ export class GrantStore {
     for (const grant of this.grants.values()) {
       if (onlyIds && !onlyIds.has(grant.id)) continue;
       if (!this.covers(grant, subject)) continue;
+      // The original approval already counted this call. Spend its retry before another use.
+      if (grant.source === 'async' && grant.scope.kind === 'call') return grant;
       if (!best || SCOPE_PRIORITY[grant.scope.kind] < SCOPE_PRIORITY[best.scope.kind]) best = grant;
     }
     return best;
@@ -335,6 +338,8 @@ export class GrantStore {
 
     const scope = grant.scope;
     if (scope.kind === 'call') {
+      // Widened from an approval that carried no flag, so the operator has not seen this one.
+      if (subject.escalated && grant.source === 'approval') return false;
       if (
         subject.risk &&
         subject.escalated &&
@@ -381,7 +386,7 @@ export class GrantStore {
 export function describeScope(scope: GrantScope): string {
   switch (scope.kind) {
     case 'call':
-      return `one ${scope.tool} call`;
+      return `${scope.tool} with the same arguments`;
     case 'tool':
       return scope.tool;
     case 'tier':

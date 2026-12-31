@@ -303,9 +303,11 @@ curl -X POST http://localhost:4113/hitl/approve/550e8400-e29b-41d4-a716-44665544
   -d '{"grant": {"scope": "tier", "tier": "read", "duration_ms": 3600000}}'
 ```
 
-`scope` is `tool`, `tier` (with `tier: read|write`), `provider` or `profile` (with `profile`).
+`scope` is `call` (this tool with exactly these arguments), `tool`, `tier` (with `tier: read|write`),
+`provider` or `profile` (with `profile`).
 Optional: `duration_ms`, `max_uses`, `session_only`. Requests flagged by a security check can't
-be widened into a grant; trying returns `400`.
+be widened into a grant; trying returns `400`. No grant created here covers a later call that a
+security check flags, not even `call` with the same arguments: it needs a fresh approval.
 
 `session_only` binds the grant to the agent session that made the request, so other agents sharing
 the same profile aren't covered. Over streamable HTTP the session is the id the agent sends

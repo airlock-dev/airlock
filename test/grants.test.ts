@@ -209,6 +209,22 @@ describe('GrantStore', () => {
       rmSync(dir, { recursive: true, force: true });
     });
 
+    it('spends a persisted retry only once across gateways and respects restricted lookups', () => {
+      const first = new GrantStore(auditLogger);
+      const { agentId, tool, fingerprint } = subject();
+      const scope = { kind: 'call' as const, tool, fingerprint };
+      const reusable = first.create({ agentId, scope, source: 'approval' });
+      const retry = first.create({ agentId, scope, source: 'async', usesRemaining: 1 });
+      const second = new GrantStore(auditLogger);
+      second.load();
+
+      expect(first.find(subject(), new Set([reusable.id]))?.id).toBe(reusable.id);
+      expect(first.consume(subject())?.id).toBe(retry.id);
+      expect(second.consume(subject())?.id).toBe(reusable.id);
+      first.revoke(reusable.id);
+      expect(second.consume(subject())).toBeUndefined();
+    });
+
     it('reloads active grants and drops revoked or used-up ones', () => {
       const store = new GrantStore(auditLogger);
       const kept = store.create({
