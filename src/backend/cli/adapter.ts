@@ -153,7 +153,7 @@ export class CliBackendAdapter implements BackendAdapter {
 
   private childEnv(cmd: CliCommandConfig): NodeJS.ProcessEnv {
     return {
-      ...(this.config.inherit_env === false ? getDefaultEnvironment() : process.env),
+      ...(this.config.inherit_env ? process.env : getDefaultEnvironment()),
       ...this.config.env,
       ...cmd.env,
     };

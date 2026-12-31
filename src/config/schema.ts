@@ -1220,7 +1220,7 @@ export const CliConfig = z
      * its own secrets. `false` gives them the safe allowlist stdio providers get, plus `env`. Set
      * per CLI only, so a discovered command file cannot turn inheritance back on.
      */
-    inherit_env: z.boolean().default(true),
+    inherit_env: z.boolean().default(false),
     max_output_bytes: z.number().default(30_000),
     commands: z.record(z.string(), CliCommandConfig).prefault({}),
   })

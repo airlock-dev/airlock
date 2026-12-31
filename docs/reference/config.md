@@ -403,7 +403,7 @@ clis:
 | `shell`                   | —       | Shell used to run commands                                                                       |
 | `cwd`                     | —       | Default working directory for every command                                                      |
 | `env`                     | —       | Extra environment for every command (`${VAR}` supported)                                         |
-| `inherit_env`             | `true`  | `false` stops commands inheriting the gateway's environment (see below)                          |
+| `inherit_env`             | `false` | `true` passes the entire gateway environment to commands (see below)                             |
 | `max_output_bytes`        | `30000` | Output cap per call                                                                              |
 | `commands.<name>.exec`    | —       | Command template; `{param}` placeholders are filled from parameters                              |
 | `commands.<name>.cwd`     | —       | Working directory for this command (overrides the CLI-level `cwd`)                               |
@@ -411,13 +411,16 @@ clis:
 | `commands.<name>.timeout` | `30`    | Timeout in **seconds**                                                                           |
 | `commands.<name>.params`  | `{}`    | `type` (`string`/`number`/`boolean`), `flag`, `positional`, `required`, `default`, `description` |
 
-By default CLI commands inherit the gateway's whole environment, including variables that hold
-Airlock's own secrets. With `inherit_env: false` they get only the variables stdio providers get
+**Upgrading** — CLI commands now receive only the variables stdio providers get
 plus `env`. That allowlist depends on the platform: `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, and
 `USER` on Linux and macOS, a longer system list on Windows. This covers inline, discovered, and
 sandboxed commands. It is set per CLI, so a discovered file cannot turn inheritance back on. An `env`
 in a discovered file is used literally (no `${VAR}` substitution) and cannot override a key of the
 CLI-level `env`.
+
+Pass required credentials explicitly through `env`, preferably on the individual command.
+Setting `inherit_env: true` restores legacy behavior and exposes all gateway environment variables,
+including any management secrets, to every command of that CLI.
 
 This limits what a command is handed. It is not isolation: an unsandboxed command still runs as the
 gateway's user and, on Linux, can read the gateway's environment through `/proc`.

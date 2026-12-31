@@ -1291,7 +1291,7 @@
             }
           },
           "inherit_env": {
-            "default": true,
+            "default": false,
             "type": "boolean"
           },
           "max_output_bytes": {

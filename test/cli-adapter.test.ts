@@ -464,13 +464,25 @@ describe('child environment', () => {
     );
   }
 
-  it('inherits the gateway environment by default', async () => {
+  it('excludes gateway secrets by default', async () => {
     const config = parseCli({ commands: { env: { exec: 'env' } } });
-    expect(config.inherit_env).toBe(true);
+    expect(config.inherit_env).toBe(false);
+    expect((await childEnv(config))['AIRLOCK_TEST_GATEWAY_SECRET']).toBeUndefined();
+  });
+
+  it('allows explicit inheritance for legacy commands', async () => {
+    const config = parseCli({
+      inherit_env: true,
+      commands: {
+        env: {
+          exec: 'echo "AIRLOCK_TEST_GATEWAY_SECRET=$AIRLOCK_TEST_GATEWAY_SECRET"',
+        },
+      },
+    });
     expect((await childEnv(config))['AIRLOCK_TEST_GATEWAY_SECRET']).toBe('gateway-secret');
   });
 
-  it('adds env on top of the inherited environment', async () => {
+  it('adds explicit variables to the restricted environment', async () => {
     const env = await childEnv(
       parseCli({
         env: { TOKEN: '${AIRLOCK_TEST_CLI_TOKEN}', AIRLOCK_TEST_GATEWAY_SECRET: 'masked' },
