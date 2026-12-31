@@ -16,66 +16,65 @@ export interface PolicyView {
 export interface PolicyViewTool {
   /** The name agents call: a provider tool, or an alias from `tool_overrides`. */
   name: string;
-  /** For an alias, the provider tool behind it. */
-  alias_of?: string;
-  /** Whether a provider currently offers the tool (for an alias: the tool behind it). */
-  available: boolean;
   /** Profiles whose allow/ask lists cover the name. */
   profiles: string[];
+  /** What the name means for each agent. Aliases are per agent, so two agents can differ. */
+  agents: Record<string, PolicyViewAgentTool>;
+}
+
+export interface PolicyViewAgentTool {
   /**
-   * The configured decision per agent. `deny` only where the config forbids a tool the agent would
-   * otherwise have, `none` where it simply has no access. Grants come on top, see GET /hitl/grants.
+   * The configured decision. `deny` only where the config forbids a tool the agent would otherwise
+   * have, `none` where it simply has no access. Grants come on top, see GET /hitl/grants.
    */
-  agents: Record<string, { base: Decision | 'none' }>;
+  decision: Decision | 'none';
+  /** The provider tool a call reaches, when the name is an alias for this agent. */
+  alias_of?: string;
+  /** Whether a provider currently offers the tool a call reaches. */
+  available: boolean;
 }
 
 export interface PolicyViewDeps {
   config: Config;
-  allowlist: Pick<AllowlistEngine, 'evaluate' | 'evaluateDetailed'>;
-  registry: Pick<ToolRegistry, 'getAllTools'>;
+  allowlist: Pick<AllowlistEngine, 'evaluateDetailed'>;
+  registry: Pick<ToolRegistry, 'getAllTools' | 'resolveToolName'>;
 }
 
-/** Aliases over all agents and profiles; the first definition of a name wins. */
-function aliases(config: Config): Map<string, string> {
-  const out = new Map<string, string>();
-  const holders = [...Object.values(config.agents), ...Object.values(config.profiles ?? {})];
-  for (const holder of holders) {
-    for (const [name, override] of Object.entries(holder.tool_overrides ?? {})) {
-      if (override.alias_of && !out.has(name)) out.set(name, override.alias_of);
-    }
-  }
-  return out;
-}
-
-function baseRule(
+function configuredDecision(
   allowlist: PolicyViewDeps['allowlist'],
-  agent: string,
+  agentId: string,
   tool: string
-): Decision | 'none' {
-  const decision = allowlist.evaluate(agent, tool);
-  if (decision !== 'deny') return decision;
-  const { candidates } = allowlist.evaluateDetailed(agent, tool);
-  return candidates.some((c) => c.source !== 'deny') ? 'deny' : 'none';
+): PolicyViewAgentTool['decision'] {
+  const { decision, candidates } = allowlist.evaluateDetailed(agentId, tool);
+  if (decision === 'default-deny') return 'none';
+  if (decision === 'deny' && candidates.every((c) => c.source === 'deny')) return 'none';
+  return decision;
 }
 
-/** Every tool a provider offers and every alias, with the decision each agent gets for it. */
+/** Every tool a provider offers and every alias, with what it means for each agent. */
 export function buildPolicyView(deps: PolicyViewDeps): PolicyView {
   const { config, allowlist, registry } = deps;
   const offered = new Set(registry.getAllTools().map((t) => t.name));
-  const aliasOf = aliases(config);
+  const aliases = Object.values(config.agents).flatMap((agent) =>
+    Object.entries(agent.tool_overrides)
+      .filter(([, override]) => override.alias_of)
+      .map(([name]) => name)
+  );
   const agents = Object.keys(config.agents).sort();
-  const names = [...new Set([...offered, ...aliasOf.keys()])].sort();
-  const tools = names.map((name): PolicyViewTool => {
-    const target = aliasOf.get(name);
+  const names = [...new Set([...offered, ...aliases])].sort();
+
+  const forAgent = (agentId: string, name: string): PolicyViewAgentTool => {
+    const target = registry.resolveToolName(name, agentId);
     return {
-      name,
-      ...(target ? { alias_of: target } : {}),
-      available: offered.has(target ?? name),
-      profiles: profilesForTool(config, name),
-      agents: Object.fromEntries(
-        agents.map((agentId) => [agentId, { base: baseRule(allowlist, agentId, name) }])
-      ),
+      decision: configuredDecision(allowlist, agentId, name),
+      ...(target !== name ? { alias_of: target } : {}),
+      available: offered.has(target),
     };
-  });
+  };
+  const tools = names.map((name) => ({
+    name,
+    profiles: profilesForTool(config, name),
+    agents: Object.fromEntries(agents.map((agentId) => [agentId, forAgent(agentId, name)])),
+  }));
   return { agents, tools };
 }

@@ -610,18 +610,32 @@ tool calls, so a UI can show what applies without re-implementing pattern preced
   "tools": [
     {
       "name": "github/create_pr",
-      "available": true,
       "profiles": ["developer"],
-      "agents": { "claude-code": { "base": "ask" }, "research": { "base": "none" } }
+      "agents": {
+        "claude-code": { "decision": "ask", "available": true },
+        "research": { "decision": "none", "available": true }
+      }
+    },
+    {
+      "name": "team/post_message",
+      "profiles": [],
+      "agents": {
+        "claude-code": { "decision": "ask", "alias_of": "slack/post_message", "available": true },
+        "research": { "decision": "allow", "alias_of": "discord/send", "available": false }
+      }
     }
   ]
 }
 ```
 
-`alias_of` is set for an alias and names the provider tool behind it. `available` says whether a
-provider currently offers the tool. `profiles` lists the profiles whose allow/ask lists cover the
-name. `base` is `allow`, `ask`, `deny` where the config forbids a tool the agent would otherwise
-have, or `none` where it simply has no access; grants come on top (see `GET /hitl/grants`).
+`profiles` lists the profiles whose allow/ask lists cover the name. Everything else is per agent,
+because each agent has its own aliases:
+
+- `decision` is `allow`, `ask`, `deny` where the config forbids a tool the agent would otherwise
+  have, or `none` where it simply has no access. Grants come on top (see `GET /hitl/grants`).
+- `alias_of` is set when the name is an alias for this agent and names the provider tool a call
+  reaches.
+- `available` says whether a provider currently offers that tool.
 
 ### `GET /activity`
 
