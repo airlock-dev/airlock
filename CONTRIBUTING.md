@@ -55,3 +55,11 @@ Some integration tests start local HTTP servers or child processes.
 Link the issue, explain the behavior before and after, and list the checks you ran and any failures.
 Call out changes to permissions, approval prompts, data sent upstream, and compatibility.
 For visible changes, include screenshots with synthetic data. See [how we credit contributors](CONTRIBUTORS.md).
+
+## Contributor credit
+
+When Release Please updates the release PR, it lists the GitHub authors of community
+PRs merged into `main` since the previous gateway release, with links to their PRs.
+It also refreshes the community list in [CONTRIBUTORS.md](CONTRIBUTORS.md).
+The list excludes the maintainer and bot accounts. Keep acknowledgements for reports,
+testing and other contributions outside the generated markers.
