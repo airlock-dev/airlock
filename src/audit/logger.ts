@@ -1,6 +1,12 @@
 import { AuditDb } from './db.js';
 import { redactFields } from './redactor.js';
-import type { ApprovalGrantEntry, AuditEntry, HitlQueueEntry, MobileDeviceEntry } from './db.js';
+import type {
+  ApprovalGrantEntry,
+  AuditEntry,
+  AuditQuery,
+  HitlQueueEntry,
+  MobileDeviceEntry,
+} from './db.js';
 import type { AuditConfig } from '../config/schema.js';
 import { AIRLOCK_CALL_TOOL_TOOL, AIRLOCK_REQUEST_APPROVAL_TOOL } from '../airlock/tools.js';
 import { sanitizeToolName } from '../util/tool-name.js';
@@ -181,7 +187,7 @@ export class AuditLogger {
     return this.db.queryAudit({ limit: n });
   }
 
-  query(filters: { agent?: string; tool?: string; since?: string; limit?: number }): AuditEntry[] {
+  query(filters: AuditQuery): AuditEntry[] {
     return this.db.queryAudit(filters);
   }
 
