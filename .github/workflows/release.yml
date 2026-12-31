@@ -27,21 +27,20 @@ jobs:
           config-file: release-please-config.json
 
       - uses: actions/checkout@v4
-        if: steps.release.outputs.pr
+        if: steps.release.outputs.release_created != 'true'
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
 
       - name: Credit community pull requests
-        if: steps.release.outputs.pr
+        if: steps.release.outputs.release_created != 'true'
         uses: actions/github-script@v8
-        env:
-          RELEASE_PR: ${{ fromJSON(steps.release.outputs.pr).number }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
             const { updateCredits } = await import(process.env.GITHUB_WORKSPACE + '/scripts/contributor-credits.mjs')
-            await updateCredits(github, context.repo, Number(process.env.RELEASE_PR))
+            await updateCredits(github, context.repo)
 
   publish:
     needs: release-please

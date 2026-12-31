@@ -43,19 +43,22 @@ export function buildCredits(pulls, commits, contributors, body) {
   };
 }
 
-export async function updateCredits(github, { owner, repo }, number) {
+export async function updateCredits(github, { owner, repo }) {
   const api = { owner, repo };
-  const { data: pr } = await github.rest.pulls.get({ ...api, pull_number: number });
-  const branch = pr.head.ref;
-  if (
-    pr.state !== 'open' ||
-    pr.head.repo.full_name !== owner + '/' + repo ||
-    !branch.startsWith('release-please--branches--main--')
-  )
-    throw new Error('Unexpected release branch');
+  // Release Please omits its PR output when the generated changelog is unchanged.
+  const branch = 'release-please--branches--main--components--airlock-bot';
+  const { data } = await github.rest.pulls.list({
+    ...api,
+    base: 'main',
+    head: owner + ':' + branch,
+    state: 'open',
+  });
+  const pr = data.find(
+    (p) => p.head.repo?.full_name === owner + '/' + repo && p.head.ref === branch
+  );
+  if (!pr) return;
   const path = 'CONTRIBUTORS.md';
-  const { data: file } = await github.rest.repos.getContent({ ...api, path, ref: pr.head.sha });
-  const original = Buffer.from(file.content, 'base64').toString('utf8');
+  const main = readFileSync(path, 'utf8');
   const pulls = await github.paginate(github.rest.pulls.list, {
     ...api,
     base: 'main',
@@ -70,17 +73,22 @@ export async function updateCredits(github, { owner, repo }, number) {
       .trim()
       .split('\n')
   );
-  const next = buildCredits(pulls, commits, original, pr.body);
-  if (next.contributors !== original) {
-    await github.rest.repos.createOrUpdateFileContents({
-      ...api,
-      branch,
-      path,
-      sha: file.sha,
-      message: 'docs: recognize community contributors',
-      content: Buffer.from(next.contributors).toString('base64'),
-    });
+  // An unchanged release branch can predate the markers. Main already owns those credits.
+  const next = buildCredits(pulls, commits, main, pr.body);
+  if (next.contributors !== main) {
+    const { data: file } = await github.rest.repos.getContent({ ...api, path, ref: pr.head.sha });
+    const original = Buffer.from(file.content, 'base64').toString('utf8');
+    const { contributors } = buildCredits(pulls, commits, original, pr.body);
+    if (contributors !== original)
+      await github.rest.repos.createOrUpdateFileContents({
+        ...api,
+        branch,
+        path,
+        sha: file.sha,
+        message: 'docs: recognize community contributors',
+        content: Buffer.from(contributors).toString('base64'),
+      });
   }
   if (next.body !== pr.body)
-    await github.rest.pulls.update({ ...api, pull_number: number, body: next.body });
+    await github.rest.pulls.update({ ...api, pull_number: pr.number, body: next.body });
 }

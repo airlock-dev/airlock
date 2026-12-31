@@ -1,5 +1,13 @@
-import { expect, it } from 'vitest';
-import { buildCredits } from '../scripts/contributor-credits.mjs';
+import { expect, it, vi } from 'vitest';
+import { buildCredits, updateCredits } from '../scripts/contributor-credits.mjs';
+
+vi.mock('node:child_process', () => ({ execFileSync: () => 'merged\n' }));
+vi.mock('node:fs', () => ({
+  readFileSync: (path: string) =>
+    path === 'CONTRIBUTORS.md'
+      ? '<!-- contributors:start -->\n\n- [@alex](https://github.com/alex)\n\n<!-- contributors:end -->'
+      : '{".":"0.4.2"}',
+}));
 
 const file =
   'Maintainer\n<!-- contributors:start -->\nold\n<!-- contributors:end -->\nManual thanks';
@@ -35,4 +43,36 @@ it('leaves a maintainer-only release alone and refuses to overwrite unexpected f
   expect(() => buildCredits(pulls, new Set(), 'manual only', body)).toThrow(/markers/);
   expect(() => buildCredits(pulls, new Set(), file, 'unexpected')).toThrow(/footer/);
   expect(() => buildCredits([], new Set(), file, body)).toThrow(/erase/);
+});
+
+it('exits without writes when no release PR is open', async () => {
+  const list = vi.fn().mockResolvedValue({ data: [] });
+  await updateCredits({ rest: { pulls: { list } } }, { owner: 'airlock-dev', repo: 'airlock' });
+  expect(list).toHaveBeenCalledWith(
+    expect.objectContaining({
+      state: 'open',
+      base: 'main',
+      head: 'airlock-dev:release-please--branches--main--components--airlock-bot',
+    })
+  );
+});
+
+it('credits an unchanged release PR even if its branch predates the generated list', async () => {
+  const pr = {
+    number: 241,
+    body,
+    head: {
+      ref: 'release-please--branches--main--components--airlock-bot',
+      repo: { full_name: 'airlock-dev/airlock' },
+    },
+  };
+  const update = vi.fn();
+  const github = {
+    rest: { pulls: { list: async () => ({ data: [pr] }), update } },
+    paginate: async () => [pull('alex', 9, 'merged')],
+  };
+  await updateCredits(github, { owner: 'airlock-dev', repo: 'airlock' });
+  expect(update).toHaveBeenCalledWith(
+    expect.objectContaining({ pull_number: 241, body: expect.stringContaining('@alex (#9)') })
+  );
 });

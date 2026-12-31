@@ -58,8 +58,8 @@ For visible changes, include screenshots with synthetic data. See [how we credit
 
 ## Contributor credit
 
-When Release Please updates the release PR, it lists the GitHub authors of community
-PRs merged into `main` since the previous gateway release, with links to their PRs.
+On pushes to `main`, the release workflow credits the GitHub authors of community
+PRs merged into `main` since the previous gateway release in the open release PR.
 It also refreshes the community list in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 The list excludes the maintainer and bot accounts. Keep acknowledgements for reports,
 testing and other contributions outside the generated markers.
