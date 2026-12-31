@@ -82,6 +82,23 @@ export function buildGrantChoices(p: PendingApproval): GrantChoice[] {
   ];
 
   if (!p.tool.startsWith('event:')) {
+    if (p.grantOptions?.some((option) => option.scope === 'call')) {
+      choices.unshift(
+        {
+          id: 'call-15m',
+          label: 'This exact call for 15 minutes',
+          sub: 'Same tool and arguments',
+          options: { grantScope: 'call', durationMs: 15 * MINUTE },
+          toast: 'Allowed this exact call for 15m',
+        },
+        {
+          id: 'call-1h',
+          label: 'This exact call for 1 hour',
+          options: { grantScope: 'call', durationMs: HOUR },
+          toast: 'Allowed this exact call for 1h',
+        }
+      );
+    }
     const provider = providerOf(p);
     const tierOpt = p.grantOptions?.find((o) => o.scope === 'tier');
     const tier =

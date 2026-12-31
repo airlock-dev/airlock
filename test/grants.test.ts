@@ -312,15 +312,17 @@ describe('HitlEngine grants and batches', () => {
   });
 
   it('offers grant options matching the request tier and profiles', () => {
-    createCall(engine, subject());
+    const ticket = createCall(engine, subject());
     const [pending] = engine.getPending();
+    expect(engine.buildNotification(ticket.id)?.grantOptions).toEqual(pending.grantOptions);
     expect(pending.grantOptions?.map((o) => o.scope)).toEqual([
+      'call',
       'tool',
       'tier',
       'provider',
       'profile',
     ]);
-    expect(pending.grantOptions?.[1]).toMatchObject({ tier: 'read' });
+    expect(pending.grantOptions?.[2]).toMatchObject({ tier: 'read' });
   });
 
   it('approves a batch by code, skipping flagged members, and only what was snapshotted', async () => {

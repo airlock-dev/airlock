@@ -1016,7 +1016,7 @@ interface RemotePendingApproval {
   escalated?: boolean;
   plan?: Array<{ tool: string; args: Record<string, unknown> }>;
   grantOptions?: Array<{
-    scope: 'tool' | 'tier' | 'provider' | 'profile';
+    scope: 'call' | 'tool' | 'tier' | 'provider' | 'profile';
     label: string;
     tier?: 'read' | 'write';
     profile?: string;

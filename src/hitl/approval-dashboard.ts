@@ -100,7 +100,7 @@ export class ApprovalDashboardRoutes {
 
     const pendingRequest = this.stream.getPendingByCode(code);
     const remember = typeof query.remember === 'string' ? query.remember : undefined;
-    // `grant_scope=tool|tier|provider|profile` (+ grant_tier, grant_profile, duration_ms, max_uses)
+    // `grant_scope=call|tool|tier|provider|profile` (+ grant_tier, grant_profile, duration_ms, max_uses)
     // widens the approval into a grant. Legacy `remember=temporary` is a tool grant.
     const grant =
       typeof query.grant_scope === 'string'

@@ -785,6 +785,7 @@ export class HitlEngine implements ApprovalApi {
     if (subject.tool.startsWith('event:')) {
       return options;
     }
+    options.unshift({ scope: 'call', label: 'Same tool and arguments' });
     if (subject.tier === 'read') {
       options.push({
         scope: 'tier',
