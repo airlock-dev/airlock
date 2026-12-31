@@ -606,6 +606,45 @@ not the filtered tool list an agent receives.
 }
 ```
 
+### `GET /admin/policy`
+
+Returns every tool a provider offers and every alias from `tool_overrides`, with the decision each
+agent gets from its configured rules. The decisions come from the same allowlist engine that handles
+tool calls, so a UI can show what applies without re-implementing pattern precedence.
+
+```json
+{
+  "agents": ["claude-code", "research"],
+  "tools": [
+    {
+      "name": "github/create_pr",
+      "profiles": ["developer"],
+      "agents": {
+        "claude-code": { "decision": "ask", "available": true },
+        "research": { "decision": "none", "available": true }
+      }
+    },
+    {
+      "name": "team/post_message",
+      "profiles": [],
+      "agents": {
+        "claude-code": { "decision": "ask", "alias_of": "slack/post_message", "available": true },
+        "research": { "decision": "allow", "alias_of": "discord/send", "available": false }
+      }
+    }
+  ]
+}
+```
+
+`profiles` lists the profiles whose allow/ask lists cover the name. Everything else is per agent,
+because each agent has its own aliases:
+
+- `decision` is `allow`, `ask`, `deny` where the config forbids a tool the agent would otherwise
+  have, or `none` where it simply has no access. Grants come on top (see `GET /hitl/grants`).
+- `alias_of` is set when the name is an alias for this agent and names the provider tool a call
+  reaches.
+- `available` says whether a provider currently offers that tool.
+
 ### `GET /activity`
 
 Returns recent activity events for dashboard-style clients.
