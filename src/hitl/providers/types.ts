@@ -29,8 +29,8 @@ export interface HitlNotification {
   escalated?: boolean;
   /** Sanitized reason why a detector or security check escalated this request. */
   escalationReason?: string;
-  /** Agent-supplied session id, claimed by the agent, for display only. */
-  session?: string;
+  /** Session id as the agent sent it: unverified, for display only. Grants never match on it. */
+  agentSuppliedSessionId?: string;
   /** For kind=plan: the calls being approved up front. */
   plan?: Array<{ tool: string; args: Record<string, unknown> }>;
   /** Grant scopes the operator can pick to also allow similar future calls. */

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { AgentServerDeps } from '../transport/agent-server.js';
+import { isValidSessionId, type AgentServerDeps } from '../transport/agent-server.js';
 import type { ToolCallContext } from '../middleware/types.js';
 import { buildMiddlewareChain } from '../middleware/chain-builder.js';
 import { deliveredResult } from '../middleware/response.js';
@@ -171,6 +171,10 @@ export async function toolsApiPlugin(app: FastifyInstance, opts: ToolsApiOpts): 
       args,
       meta: {
         ...(downstreamSessionId ? { downstreamSessionId } : {}),
+        // Shown to the approver as sent; grants match on the resolved downstreamSessionId.
+        ...(isValidSessionId(explicitSessionId)
+          ? { agentSuppliedSessionId: explicitSessionId }
+          : {}),
         ...(requestHost ? { requestHost } : {}),
       },
       deps: {

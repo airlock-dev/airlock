@@ -445,7 +445,7 @@ export class HitlEngine implements ApprovalApi {
     risk?: import('../risk.js').Risk;
     escalated?: boolean;
     escalationReason?: string;
-    session?: string;
+    agentSuppliedSessionId?: string;
     plan?: PlanEntry[];
     batchId?: string;
     batchCode?: string;
@@ -474,7 +474,9 @@ export class HitlEngine implements ApprovalApi {
               escalated: r.subject.escalated,
             }
           : {}),
-        ...(r.subject?.sessionLabel ? { session: r.subject.sessionLabel } : {}),
+        ...(r.subject?.agentSuppliedSessionId
+          ? { agentSuppliedSessionId: r.subject.agentSuppliedSessionId }
+          : {}),
         ...(r.escalationReason ? { escalationReason: r.escalationReason } : {}),
         ...(r.plan ? { plan: r.plan } : {}),
         ...(batch ? { batchId: batch.id, batchCode: batch.code } : {}),
@@ -915,7 +917,9 @@ export class HitlEngine implements ApprovalApi {
             escalated: req.subject.escalated,
           }
         : {}),
-      ...(req.subject?.sessionLabel ? { session: req.subject.sessionLabel } : {}),
+      ...(req.subject?.agentSuppliedSessionId
+        ? { agentSuppliedSessionId: req.subject.agentSuppliedSessionId }
+        : {}),
       ...(req.escalationReason ? { escalationReason: req.escalationReason } : {}),
       ...(req.plan ? { plan: req.plan } : {}),
       ...(grantOptions.length > 0 ? { grantOptions } : {}),

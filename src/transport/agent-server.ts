@@ -512,9 +512,8 @@ export function createAgentServer(deps: AgentServerDeps): Server {
       meta: {
         mcpRequestMeta: requestMeta,
         ...(downstreamSessionId !== undefined ? { downstreamSessionId } : {}),
-        // The agent-supplied session id as sent (already pattern-checked), for display
-        // to the approver only. Grants keep matching on the resolved downstreamSessionId.
-        ...(explicit !== undefined ? { sessionLabel: explicit } : {}),
+        // Shown to the approver as sent; grants match on the resolved downstreamSessionId.
+        ...(explicit !== undefined ? { agentSuppliedSessionId: explicit } : {}),
         ...(requestHost ? { requestHost } : {}),
       },
       deps: {
@@ -608,6 +607,7 @@ export function createAgentServer(deps: AgentServerDeps): Server {
         agentConfig: getConfig(),
         requestId: reqCtx.mcpReq.id,
         downstreamSessionId,
+        agentSuppliedSessionId: explicit,
         httpReq: reqCtx.http?.req,
         signal: anySignal(deps.signal, reqCtx.mcpReq.signal),
         notify: reqCtx.mcpReq.notify,

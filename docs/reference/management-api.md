@@ -269,9 +269,9 @@ Lists all pending approval requests.
 fields appear only when they apply: `context` (the agent's stated `reason` and `note`),
 `sandbox` (resolved sandbox summary), `tier` / `provider` / `escalated` (the
 grant subject), `plan` (the calls listed in an `airlock/request_approval` plan),
-`session` (the session id the agent sent, as sent: shown to the approver, never used to match
-grants), `batchId` / `batchCode` (notification batch), and `grantOptions` (grant scopes
-this request can be widened into).
+`agentSuppliedSessionId` (the session id the agent sent with an MCP or tools API call: unverified
+and for display only, grants match on Airlock's own session identity), `batchId` / `batchCode`
+(notification batch), and `grantOptions` (grant scopes this request can be widened into).
 
 ### `POST /hitl/confirm/:id`
 

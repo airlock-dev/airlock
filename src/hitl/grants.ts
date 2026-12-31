@@ -72,10 +72,10 @@ export interface ApprovalSubject {
   sessionId?: string;
   risk?: import('../risk.js').Risk;
   /**
-   * The session id exactly as the agent sent it (`_meta["dev.airlock/session"]`, the
-   * header or `?session=`). Claimed by the agent, shown to the approver, never used for matching.
+   * The session id as the agent sent it, for display to the approver only. The agent can claim any
+   * value, so grants match on the resolved {@link sessionId} instead.
    */
-  sessionLabel?: string;
+  agentSuppliedSessionId?: string;
   /**
    * True when something other than the allowlist demanded approval (a detector, command policy,
    * exec policy). Broad grants never cover escalated calls; only an exact `call` grant does,
