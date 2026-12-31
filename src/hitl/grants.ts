@@ -32,7 +32,7 @@ export function tierCovers(grantTier: ToolTier, toolTier: ToolTier): boolean {
 
 /** What a grant covers. */
 export type GrantScope =
-  /** One exact call: tool + canonical args fingerprint. Created by plans and async approvals. */
+  /** One exact call: tool + canonical args fingerprint. */
   | { kind: 'call'; tool: string; fingerprint: string; risk?: string }
   /** Any call to one tool. */
   | { kind: 'tool'; tool: string }
@@ -73,8 +73,8 @@ export interface ApprovalSubject {
   risk?: import('../risk.js').Risk;
   /**
    * True when something other than the allowlist demanded approval (a detector, command policy,
-   * exec policy). Broad grants never cover escalated calls; only an exact `call` grant does,
-   * because the operator saw those exact arguments.
+   * exec policy). Broad grants never cover escalated calls. Only the exact `call` grant of an async
+   * approval or a plan does; one an operator widened from an unflagged approval does not.
    */
   escalated: boolean;
   /**
@@ -87,7 +87,7 @@ export interface ApprovalSubject {
 
 /** An operator's request to turn an approval into a grant. */
 export interface GrantSpec {
-  /** `call` = this exact call (same tool, same arguments) again, e.g. for 15 minutes. */
+  /** `call` covers only this tool with exactly these arguments. */
   scope: 'call' | 'tool' | 'tier' | 'provider' | 'profile';
   /** For scope=tier: which tier to cover (default: the request's own tier, capped at write). */
   tier?: 'read' | 'write';
@@ -331,6 +331,8 @@ export class GrantStore {
 
     const scope = grant.scope;
     if (scope.kind === 'call') {
+      // Widened from an approval that carried no flag, so the operator has not seen this one.
+      if (subject.escalated && grant.source === 'approval') return false;
       if (
         subject.risk &&
         subject.escalated &&

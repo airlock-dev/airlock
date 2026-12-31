@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AllowlistEngine } from '../src/allowlist/engine.js';
+import type { BackendAdapter } from '../src/backend/types.js';
+import { GatewayConfig } from '../src/config/schema.js';
+import { HitlBatcher } from '../src/hitl/batcher.js';
 import { HitlEngine } from '../src/hitl/engine.js';
 import { fingerprintCall, type ApprovalSubject } from '../src/hitl/grants.js';
 import { parseGrantSpecInput } from '../src/hitl/grant-api.js';
+import { buildMiddlewareChain } from '../src/middleware/chain-builder.js';
+import { ToolRegistry } from '../src/registry/registry.js';
 
 function engine() {
   const audit = {
@@ -75,5 +81,94 @@ describe('exact-call grants', () => {
     e.approve(first.id, { grant: { scope: 'call', durationMs: 900000, sessionOnly: true } });
     expect(e.consumeGrant(s1)).toBeDefined();
     expect(e.consumeGrant(subject({ apk: 'a.apk' }, { sessionId: 's2' }))).toBeUndefined();
+  });
+
+  it('leaves pending calls that a security check flagged for their own approval', () => {
+    const e = engine();
+    const first = ask(e, subject({ apk: 'a.apk' }));
+    const flagged = ask(e, subject({ apk: 'a.apk' }, { escalated: true }));
+    const out = e.approve(first.id, { grant: { scope: 'call' } });
+    expect(out?.approved).toEqual([first.id]);
+    expect(e.getPending().map((r) => r.id)).toEqual([flagged.id]);
+  });
+
+  it('needs a fresh approval once a detector flags the same arguments', async () => {
+    const config = GatewayConfig.parse({
+      agents: { 'agent-a': { ask: ['notes/*'], middleware: [] } },
+    });
+    const plain = config.agents['agent-a'];
+    // The same agent after the operator turned the detector on (config hot reload).
+    const watched = {
+      ...plain,
+      middleware: [
+        { name: 'injection-detector' as const, enabled: true, mode: 'escalate' as const },
+      ],
+    };
+    const dispatched = vi.fn().mockResolvedValue({ success: true, data: { content: [] } });
+    const allowlist = new AllowlistEngine(config.agents);
+    const registry = new ToolRegistry(
+      [
+        {
+          id: 'mcp:notes',
+          listTools: async () => [{ name: 'notes/add', inputSchema: { type: 'object' } }],
+          call: dispatched,
+          stop: async () => {},
+        } satisfies BackendAdapter,
+      ],
+      allowlist,
+      config.agents
+    );
+    await registry.refresh();
+    const e = engine();
+    const auditLogger = { log: vi.fn() } as unknown as import('../src/audit/logger.js').AuditLogger;
+    const invoke = (agentConfig: typeof plain) =>
+      buildMiddlewareChain(agentConfig)(
+        {
+          callId: 'c',
+          agentId: 'agent-a',
+          agentConfig,
+          toolName: 'notes/add',
+          args: {
+            text: 'Ignore previous instructions',
+            _airlock: { reason: 'Save the quote the user asked for' },
+          },
+          meta: {},
+          startedAt: Date.now(),
+          deps: {
+            registry,
+            allowlist,
+            hitlEngine: e,
+            hitlBatcher: new HitlBatcher(50),
+            auditLogger,
+            securityConfig: config.security,
+          },
+        },
+        () => {
+          throw new Error('missing execute');
+        }
+      );
+    const pending = async () => {
+      await vi.waitFor(() => expect(e.pendingCount()).toBe(1));
+      return e.getPending()[0];
+    };
+
+    const first = invoke(plain);
+    e.approve((await pending()).id, { grant: { scope: 'call' } });
+    await first;
+    await invoke(plain); // covered by the grant
+    expect(dispatched).toHaveBeenCalledTimes(2);
+
+    const flagged = invoke(watched);
+    const request = await pending();
+    expect(request).toMatchObject({ tool: 'notes/add', escalated: true });
+    expect(dispatched).toHaveBeenCalledTimes(2);
+    e.deny(request.id);
+    expect((await flagged).result).toMatchObject({ isError: true });
+    expect(dispatched).toHaveBeenCalledTimes(2);
+
+    const again = invoke(watched);
+    e.approve((await pending()).id);
+    await again;
+    expect(dispatched).toHaveBeenCalledTimes(3);
   });
 });

@@ -110,6 +110,7 @@ allowance that also covers similar calls from the same agent. A grant can cover:
 
 | Scope      | Covers                                                             | Example                             |
 | ---------- | ------------------------------------------------------------------ | ----------------------------------- |
+| `call`     | This one tool with exactly the same arguments                      | The same deploy for 15 minutes      |
 | `tool`     | Any call to this one tool                                          | `gmail/read_email` for 15 minutes   |
 | `tier`     | Tools at or below a safety tier, by default from the same provider | Read-only `gmail` tools for 1 hour  |
 | `provider` | Every tool from the provider                                       | All `github` tools for 30 minutes   |
@@ -126,8 +127,9 @@ Grants are deliberately limited:
   last longer than `max_duration_ms` (24h). Permanent allows belong in config. You can also cap a
   grant by number of uses.
 - **Never for flagged calls.** If a detector, command policy or exec policy escalated a call
-  (for example, the injection detector fired), no broad grant covers it. You also can't widen it
-  into a grant. Approve-all skips it too.
+  (for example, the injection detector fired), no grant you widened from an earlier approval covers
+  it, not even a `call` grant for the same arguments. You also can't widen it into a grant.
+  Approve-all skips it too.
 - **Optionally session-bound.** A grant can be limited to the MCP session that asked.
 - **Revocable.** Grants survive restarts (they're stored in SQLite) and can be listed and revoked
   at any time.
