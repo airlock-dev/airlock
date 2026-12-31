@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/airlock-dev/airlock/security/advisories/new
+    about: Use a private report for suspected security problems.
+  - name: Airlock documentation
+    url: https://docs.airlock.bot/
+    about: Find setup instructions, policy examples, and configuration options.

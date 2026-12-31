@@ -480,6 +480,73 @@ describe('hitl gate with grants and async mode', () => {
     };
   }
 
+  it.each(['pending', 'denied', 'approved'])(
+    'handles retry state %s when the model drops a label',
+    async (state) => {
+      const engine = new HitlEngine(makeAuditLogger(), makeProvider(), 0);
+      const next = vi.fn();
+      const run = async (labels: string[]) => {
+        const ctx = makeCtx(engine, {
+          approval_mode: 'async',
+          risk_options: {
+            critical_delay_ms: 0,
+            classifier: {
+              tools: ['gmail/*'],
+              fields: [],
+              endpoint: 'http://localhost/v1/chat/completions',
+              model: 'fixture',
+            },
+          },
+        });
+        ctx.meta.policyAsk = false;
+        vi.stubGlobal('fetch', async () =>
+          Response.json({
+            choices: [{ message: { content: JSON.stringify({ add_labels: labels }) } }],
+          })
+        );
+        try {
+          return await hitlGateMiddleware()(ctx, next);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      };
+      await run(['financial']);
+      const [ticket] = engine.getPending();
+      if (state === 'approved') {
+        engine.approve(ticket.id, engine.beginConfirmation(ticket.id)!);
+        await run([]);
+        expect((await run(['financial'])).text).toContain('Approval pending');
+        expect(next).toHaveBeenCalledTimes(1);
+        expect(engine.listGrants()).toHaveLength(0);
+        engine.deny(engine.getPending()[0].id);
+        return;
+      }
+      if (state === 'denied') engine.deny(ticket.id);
+      expect((await run([])).text).toContain(state === 'pending' ? ticket.id : 'denied');
+      if (state === 'pending') engine.deny(ticket.id);
+      expect(next).not.toHaveBeenCalled();
+    }
+  );
+
+  it('raises an allowed call to individual review even with an operator grant', async () => {
+    const engine = new HitlEngine(makeAuditLogger(), makeProvider(), 0);
+    engine.createOperatorGrant({
+      agentId: 'agent1',
+      scope: { kind: 'provider', provider: 'gmail' },
+    });
+    const ctx = makeCtx(engine, {
+      approval_mode: 'async',
+      risk: [{ tools: ['gmail/*'], labels: ['sensitive'] }],
+    });
+    ctx.meta.policyAsk = false;
+    const next = vi.fn();
+    await hitlGateMiddleware()(ctx, next);
+    expect(next).not.toHaveBeenCalled();
+    const [pending] = engine.getPending();
+    expect(pending).toMatchObject({ risk: { level: 'medium', confirm: false }, escalated: true });
+    engine.deny(pending.id);
+  });
+
   it('lets a covered call through without creating an approval', async () => {
     const engine = new HitlEngine(makeAuditLogger(), makeProvider(), 60_000);
     engine.createOperatorGrant({
@@ -884,6 +951,26 @@ describe('review regressions', () => {
       expect(a.consume(s)).toBeUndefined();
     });
 
+    it('retires only changed async retries across shared stores', () => {
+      const a = new GrantStore(loggerA);
+      const b = new GrantStore(loggerB);
+      b.load();
+      const s = subject();
+      const scope = {
+        kind: 'call' as const,
+        tool: s.tool,
+        fingerprint: s.fingerprint,
+        risk: 'previous',
+      };
+      const retry = a.create({ agentId: s.agentId, scope, source: 'async', usesRemaining: 1 });
+      const other = a.create({ agentId: 'other', scope, source: 'async', usesRemaining: 1 });
+      const plan = a.create({ agentId: s.agentId, scope, source: 'plan', usesRemaining: 1 });
+      b.retireChangedRetries(s.agentId, s.fingerprint, undefined);
+      expect(a.isGrantActive(retry.id)).toBe(false);
+      expect(a.isGrantActive(other.id)).toBe(true);
+      expect(a.isGrantActive(plan.id)).toBe(true);
+    });
+
     it('picks up grants created by another process', () => {
       const a = new GrantStore(loggerA);
       const b = new GrantStore(loggerB);
@@ -930,5 +1017,54 @@ describe('review regressions', () => {
       args: { title: 't', body: 'b' },
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('risk confirmations', () => {
+  const risk = {
+    level: 'critical' as const,
+    confirm: true,
+    delayMs: 3000,
+    reasons: ['Policy · financial'],
+  };
+  it('requires a fresh challenge, rejects bulk and grants and binds the retry to the reviewed risk', async () => {
+    vi.useFakeTimers();
+    try {
+      const engine = new HitlEngine(makeAuditLogger(), makeProvider(), 0);
+      const s = subject({ risk, escalated: true });
+      const ticket = createCall(engine, s, 'async');
+      expect(engine.approveMany([ticket.id], { includeEscalated: true }).approved).toEqual([]);
+      expect(() => engine.approveByCode(ticket.code)).toThrow(/confirmation/);
+      const first = engine.beginConfirmation(ticket.id)!;
+      const second = engine.beginConfirmation(ticket.id)!;
+      expect(JSON.stringify(engine.getPending())).not.toContain(second.reviewToken);
+      vi.advanceTimersByTime(2999);
+      expect(() => engine.approve(ticket.id, second)).toThrow(/confirmation/);
+      vi.advanceTimersByTime(1);
+      expect(() => engine.approve(ticket.id, first)).toThrow(/confirmation/);
+      expect(() => engine.approve(ticket.id, { ...second, grant: { scope: 'tool' } })).toThrow();
+      engine.approve(ticket.id, second);
+      expect(await ticket.result).toBe('approved');
+      expect(engine.consumeGrant({ ...s, risk: { ...risk, delayMs: 5000 } })).toBeUndefined();
+      expect(engine.consumeGrant(s)?.source).toBe('async');
+      expect(engine.consumeGrant(s)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('denies immediately and rejects exact plan grants', async () => {
+    const engine = new HitlEngine(makeAuditLogger(), makeProvider(), 0);
+    const s = subject({ risk, escalated: true });
+    engine.grants.create({
+      agentId: s.agentId,
+      source: 'plan',
+      scope: { kind: 'call', tool: s.tool, fingerprint: s.fingerprint },
+    });
+    expect(engine.consumeGrant(s)).toBeUndefined();
+    const ticket = createCall(engine, s);
+    engine.beginConfirmation(ticket.id);
+    engine.deny(ticket.id);
+    expect(await ticket.result).toBe('denied');
+    expect(engine.beginConfirmation(ticket.id)).toBeUndefined();
   });
 });

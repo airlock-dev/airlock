@@ -11,10 +11,23 @@ struct RequestCardView: View {
     var onApproveWithGrant: ((GrantSpec) -> Void)? = nil
 
     @State private var isExpanded = false
+    @State private var clipped = false
     @State private var acted = false
 
-    private var argsPreview: String {
-        CodeHighlighter.argsPreviewString(for: request.args)
+    private var toolAction: String? {
+        guard !request.isPlan, !request.isUserQuestion, !request.isResultReview,
+              let name = request.tool.split(separator: "/").last,
+              !name.isEmpty else { return nil }
+        return ApprovalArgumentSummary.label(for: String(name))
+    }
+
+    private var subtitle: String {
+        guard toolAction != nil else { return request.displaySubtitle }
+        return [request.tool, request.agentId].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var detailsTitle: String {
+        request.isResultReview ? "Review result" : "View Details"
     }
 
     private var contextItems: [(title: String, value: String)] {
@@ -58,13 +71,14 @@ struct RequestCardView: View {
             // Header row: request title + countdown
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(request.displayTitle)
+                    Text(toolAction ?? request.displayTitle)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Color.accentColor)
 
-                    Text(request.displaySubtitle)
+                    Text(subtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
 
                     RequestBadgesView(request: request)
                         .padding(.top, 2)
@@ -118,22 +132,23 @@ struct RequestCardView: View {
                     .background(.quaternary.opacity(0.5))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             } else if !request.args.isEmpty {
-                // Args section - keep cards cheap; rich highlighting lives in detail.
-                let preview = argsPreview
-                let lineCount = preview.components(separatedBy: "\n").count
+                let summary = argumentSummary(expanded: isEffectivelyExpanded)
+                let canExpand = !isEffectivelyExpanded && (
+                    clipped || (summary.isTruncated && summary.rows != argumentSummary(expanded: true).rows)
+                )
+                VStack(alignment: .leading, spacing: 6) {
+                    ApprovalArgumentRows(summary: summary, valueLines: isEffectivelyExpanded ? 6 : 2)
+                        .onPreferenceChange(ClippedArgument.self) { clipped = $0 }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(preview)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .lineLimit(isEffectivelyExpanded ? 12 : 3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if (summary.isTruncated || clipped) && (isEffectivelyExpanded || !canExpand) {
+                        Text("More in \(detailsTitle)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
 
-                    if lineCount > 3 && showsExpandToggle {
+                    if showsExpandToggle && (canExpand || isExpanded) {
                         Button(action: { isExpanded.toggle() }) {
-                            Text(isEffectivelyExpanded ? "Show less" : "Show more (\(lineCount - 3) more lines)")
+                            Text(isExpanded ? "Show less" : "Show more")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
                         }
@@ -149,7 +164,7 @@ struct RequestCardView: View {
             }
 
             Button(action: onShowDetails) {
-                Label(request.isResultReview ? "Review result" : "View Details", systemImage: "doc.text.magnifyingglass")
+                Label(detailsTitle, systemImage: "doc.text.magnifyingglass")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
             }
@@ -159,7 +174,7 @@ struct RequestCardView: View {
 
             // Action buttons
             ApproveRejectButtons(
-                onApprove: request.isResultReview ? nil : { acted = true; onApprove() },
+                onApprove: request.isResultReview || request.risk?.confirm == true ? nil : { acted = true; onApprove() },
                 onDeny:    { acted = true; onDeny() },
                 approveLabel: request.approveLabel,
                 denyLabel: request.isResultReview ? "Withhold" : "Deny",
@@ -176,5 +191,70 @@ struct RequestCardView: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(borderColor, lineWidth: isSelected || request.escalated ? 2 : 0.5)
         )
+    }
+
+    private func argumentSummary(expanded: Bool) -> ApprovalArgumentSummary {
+        ApprovalArgumentSummary(
+            request.args,
+            maxRows: expanded ? 8 : 5,
+            maxCharacters: expanded ? 320 : 120,
+            maxLines: expanded ? 6 : 2
+        )
+    }
+}
+
+struct ClippedArgument: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = nextValue() || value
+    }
+}
+
+struct ApprovalArgumentRows: View {
+    let summary: ApprovalArgumentSummary
+    var valueLines = 2
+
+    private var labelWidth: CGFloat {
+        summary.rows.contains { $0.label.contains(" · ") } ? 120 : 76
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(summary.rows.enumerated()), id: \.offset) { _, row in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(verbatim: row.label)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .frame(width: labelWidth, alignment: .leading)
+                    let value = Text(verbatim: row.value)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                    value
+                        .lineLimit(valueLines)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .background {
+                            // Wrapping can clip values below the formatter's character limit.
+                            GeometryReader { visible in
+                                value.fixedSize(horizontal: false, vertical: true)
+                                    .background {
+                                        GeometryReader { full in
+                                            Color.clear.preference(
+                                                key: ClippedArgument.self,
+                                                value: full.size.height > visible.size.height + 0.5
+                                            )
+                                        }
+                                    }
+                                    .hidden()
+                            }
+                        }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

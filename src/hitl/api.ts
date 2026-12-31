@@ -22,6 +22,13 @@ export async function hitlApiPlugin(
     }
   });
 
+  app.post('/hitl/confirm/:id', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return (
+      engine.beginConfirmation((request.params as { id: string }).id) ??
+      reply.code(409).send({ error: 'Confirmation unavailable' })
+    );
+  });
   app.post('/hitl/approve/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
     if (!engine.hasPending(id)) {

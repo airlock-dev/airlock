@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.4.2](https://github.com/airlock-dev/airlock/compare/airlock-bot-v0.4.1...airlock-bot-v0.4.2) (2026-12-30)
+
+
+### Features
+
+* add compact MCP tool catalog mode and /mcp/compact routes ([3d3deea](https://github.com/airlock-dev/airlock/commit/3d3deeae2ba04f3594f29787044c94aee7692eee))
+* add compact MCP tool catalog mode and /mcp/compact routes ([9161461](https://github.com/airlock-dev/airlock/commit/9161461e79b30d1106cac1f0bd631988e162b98b))
+* **approvals:** enforce risk-based review and delayed confirmation ([462af99](https://github.com/airlock-dev/airlock/commit/462af99cef9bdb4b287734c393775274b9592c9f))
+* **approvals:** enforce risk-based review and delayed confirmation ([22ed366](https://github.com/airlock-dev/airlock/commit/22ed3661e6ae6178aa95d18d22355092239921c4))
+* **approvals:** review read results before sharing ([ff90fa6](https://github.com/airlock-dev/airlock/commit/ff90fa6d0e44a223dc10c49c0d3f9a74c84798b8))
+* **approvals:** review read results before sharing ([d4e9281](https://github.com/airlock-dev/airlock/commit/d4e9281dcfdc887dca7675a805af5700bb87d799))
+* **cli:** add airlock init, auto-starter config, and docs social preview card ([#218](https://github.com/airlock-dev/airlock/issues/218)) ([377de76](https://github.com/airlock-dev/airlock/commit/377de76bb6f56d92d552b7e26a283641dc34e3bf))
+* **companion:** summarize approval arguments automatically ([3aff5d2](https://github.com/airlock-dev/airlock/commit/3aff5d2e20ed24e126dad48f7ff047d405a32710))
+* **companion:** summarize approval arguments automatically ([a8999da](https://github.com/airlock-dev/airlock/commit/a8999daa4214ecd894dcd1abc8fddcb45009e212))
+
+
+### Bug Fixes
+
+* **approvals:** retire stale retries and clear resolved review alerts ([13c793a](https://github.com/airlock-dev/airlock/commit/13c793a0c6b08e6898d1aa77f06b3c9a723366f1))
+* **companion:** align approval values and detect clipped text ([1d926b9](https://github.com/airlock-dev/airlock/commit/1d926b97fb9925c7ff5534dfae9d4e9250382ef4))
+* **companion:** eliminate idle CPU, hidden redraws, and cache churn ([65b2639](https://github.com/airlock-dev/airlock/commit/65b2639af8fa5bb0017c264814f63d0b410a0540))
+* **companion:** eliminate idle CPU, hidden redraws, and cache churn ([a905233](https://github.com/airlock-dev/airlock/commit/a905233626552add97c1bdda46ac783af3908eb4))
+* **companion:** prioritize actionable approval details ([7eb7c96](https://github.com/airlock-dev/airlock/commit/7eb7c96d57ff9a84b9ff4c4442c9478b1a8ea575))
+* **config:** warn on wildcard keys in arg_policy and arg_dimensions.bindings ([#219](https://github.com/airlock-dev/airlock/issues/219)) ([dbf944a](https://github.com/airlock-dev/airlock/commit/dbf944aa9d0516c4b669bb54f6e34fc0ea8e2db5))
+* harden compact MCP isolation, search middleware, live revocation, and audit redaction ([6ee8f60](https://github.com/airlock-dev/airlock/commit/6ee8f600a9fe5a2b18d420c7d8984e883693a370))
+* **web:** restart rejected confirmations in the classic dashboard ([37d7b9e](https://github.com/airlock-dev/airlock/commit/37d7b9e650d17270c21fd27107c6129aeba26179))
+* **web:** restart replaced confirmations without reloading ([9880bb5](https://github.com/airlock-dev/airlock/commit/9880bb52b2865e5c013db2fc2191478480bd9018))
+
 ## [0.4.1](https://github.com/airlock-dev/airlock/compare/airlock-bot-v0.4.0...airlock-bot-v0.4.1) (2026-11-26)
 
 
