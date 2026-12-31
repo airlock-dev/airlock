@@ -1149,6 +1149,7 @@ export const ServerConfig = z
     api_secret: EnvString.optional(),
     auth_required: z.boolean().default(false),
     require_agent_tokens: z.boolean().default(false),
+    trusted_proxies: z.array(z.union([z.ipv4(), z.ipv6()])).optional(),
     allowed_origins: z.array(z.string()).default([]),
     expose_tools_api: ToolsApiModeConfig.default('per-agent'),
     management_api: ManagementApiConfig.prefault({}),

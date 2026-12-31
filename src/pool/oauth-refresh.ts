@@ -11,8 +11,7 @@ import type { FileOAuthProvider, PersistResult } from './oauth-provider.js';
 import { randomUUID } from 'crypto';
 import type { ExchangeMarker } from './oauth-store.js';
 import { childLogger } from '../util/logger.js';
-
-const log = childLogger('oauth-refresh');
+import { errorCategory } from '../util/error-category.js';
 
 /** Upper bound for any single discovery or token request. */
 export const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
@@ -120,6 +119,7 @@ export type RefreshOutcome =
   /** Anything else: network, 5xx, timeout, malformed response, discovery outage, storage. */
   | {
       kind: 'failed';
+      category: string;
       message: string;
       issuer?: string;
       issuerChange?: { from: string; to: string };
@@ -191,7 +191,7 @@ interface WireTrace {
 
 /** oauthFetch that records the wire trace and reads the body itself (to see a mid-body reset). */
 function tracingFetch(trace: WireTrace, provider: FileOAuthProvider): typeof fetch {
-  return (async (url: string | URL | Request, init?: RequestInit) => {
+  return async (url: string | URL | Request, init?: RequestInit) => {
     // Last check right at dispatch: once shutdown began, a token request is not sent at all
     // (not invoked → classified as not sent; the refresh token is not spent).
     if (provider.closing) throw new Error('Airlock is shutting down; token request not sent');
@@ -220,7 +220,7 @@ function tracingFetch(trace: WireTrace, provider: FileOAuthProvider): typeof fet
       statusText: res.statusText,
       headers: res.headers,
     });
-  }) as typeof fetch;
+  };
 }
 
 /**
@@ -263,14 +263,21 @@ async function liveDiscovery(
   serverUrl: string,
   known: OAuthDiscoveryState | undefined,
   hintResourceMetadataUrl: URL | undefined
-): Promise<{ state?: OAuthDiscoveryState; problem?: string }> {
+): Promise<{ state?: OAuthDiscoveryState; problem?: string; category?: string }> {
   const resourceMetadataUrl =
     hintResourceMetadataUrl ??
     (known?.resourceMetadataUrl ? new URL(known.resourceMetadataUrl) : undefined);
+  // The SDK can throw a plain Error without a status. Keep only the current request's status.
+  let status: number | undefined;
   try {
     const info = await discoverOAuthServerInfo(serverUrl, {
       resourceMetadataUrl,
-      fetchFn: oauthFetch,
+      fetchFn: async (url, init) => {
+        status = undefined;
+        const response = await oauthFetch(url, init);
+        status = response.status;
+        return response;
+      },
     });
     const state: OAuthDiscoveryState = {
       authorizationServerUrl: String(info.authorizationServerUrl),
@@ -286,7 +293,11 @@ async function liveDiscovery(
     }
     return { state };
   } catch (err) {
-    return { problem: describeError(err) };
+    const category = errorCategory(err);
+    return {
+      problem: describeError(err),
+      category: category === 'unknown' ? errorCategory({ status }) : category,
+    };
   }
 }
 
@@ -328,7 +339,13 @@ export function refreshGrant(
   }
   const run = provider
     .runExclusive(() => doRefresh(provider, serverUrl, opts))
-    .catch((err: unknown): RefreshOutcome => ({ kind: 'failed', message: describeError(err) }))
+    .catch(
+      (err: unknown): RefreshOutcome => ({
+        kind: 'failed',
+        category: errorCategory(err),
+        message: describeError(err),
+      })
+    )
     .finally(() => inflight.delete(key));
   inflight.set(key, run);
   return run;
@@ -339,7 +356,9 @@ async function doRefresh(
   serverUrl: string,
   opts: { resourceMetadataUrl?: URL }
 ): Promise<RefreshOutcome> {
-  const serverId = provider.store.serverId;
+  const log = childLogger('oauth-refresh', {
+    serverId: provider.store.validId ? provider.store.serverId : '_invalid_',
+  });
   if (provider.storageMode === 'readonly') {
     return { kind: 'read_only', reason: 'read-only command; the gateway owns token refresh' };
   }
@@ -373,10 +392,7 @@ async function doRefresh(
   if (pinned) {
     log.warn(
       {
-        serverId,
-        tokenEndpoint: pinned.tokenEndpoint,
         since: new Date(pinned.at ?? pinned.startedAt).toISOString(),
-        reason: pinned.reason,
       },
       'Previous OAuth refresh exchange has no definitive answer; retrying the stored refresh token at the same endpoint only'
     );
@@ -395,7 +411,7 @@ async function doRefresh(
       }
     } else if (known) {
       log.warn(
-        { serverId, problem: live.problem, issuer: issuerOf(known) },
+        { category: live.category ?? 'metadata_unavailable' },
         'OAuth discovery failed; refreshing with the last known-good authorization server metadata'
       );
     }
@@ -416,12 +432,12 @@ async function doRefresh(
     if (targets.length === 0) {
       return {
         kind: 'failed',
+        category: live.category ?? 'metadata_unavailable',
         message: `OAuth discovery failed and no known-good discovery is stored (${live.problem ?? 'unknown'})`,
       };
     }
     if (issuerChange) {
       log.warn(
-        { serverId, previousIssuer: issuerChange.from, advertisedIssuer: issuerChange.to },
         known
           ? 'OAuth authorization server issuer changed; refreshing at the known-good endpoint first, the new issuer only if that one rejects the grant or is gone'
           : 'OAuth authorization server issuer changed; refreshing against the advertised issuer (stored grant kept)'
@@ -429,7 +445,8 @@ async function doRefresh(
     }
   }
 
-  const failures: Array<{ target: Target; err: unknown; cls: ExchangeClass }> = [];
+  const failures: Array<{ target: Target; err: unknown; cls: ExchangeClass; category: string }> =
+    [];
   for (const target of targets) {
     const resource = target.resource ?? resourceFor(serverUrl, grant.resource, target.discovery);
     const endpoint = tokenEndpoint(target.discovery);
@@ -454,6 +471,7 @@ async function doRefresh(
       if (begun.kind === 'read_only') return { kind: 'read_only', reason: begun.message };
       return {
         kind: 'failed',
+        category: begun.kind === 'conflict' ? 'storage_conflict' : 'storage_unwritable',
         message:
           begun.kind === 'conflict'
             ? 'OAuth grant changed on disk before the refresh was sent; retrying with the new grant'
@@ -480,15 +498,14 @@ async function doRefresh(
         await provider.endExchange(pinned);
         return { kind: 'read_only', reason: 'Airlock is shutting down' };
       }
-      failures.push({ target, err, cls });
+      const cause = errorCategory(err);
+      const category = cause === 'unknown' ? errorCategory({ status: trace.status }) : cause;
+      failures.push({ target, err, cls, category });
       log.warn(
         {
-          serverId,
+          category,
+          status: trace.status,
           target: target.label,
-          issuer: target.issuer,
-          tokenEndpoint: endpoint,
-          resource,
-          error: describeError(err),
           class: cls,
         },
         cls === 'rejected'
@@ -560,10 +577,7 @@ async function doRefresh(
       };
     }
     if (migrated) {
-      log.info(
-        { serverId, previousIssuer: issuerChange!.from, newIssuer: issuerChange!.to },
-        'OAuth refresh succeeded against the new issuer; grant re-stamped'
-      );
+      log.info('OAuth refresh succeeded against the new issuer; grant re-stamped');
     }
     return {
       kind: 'refreshed',
@@ -594,6 +608,7 @@ async function doRefresh(
     failures[0];
   return {
     kind: 'failed',
+    category: reported.category,
     message: describeError(reported.err),
     issuer: reported.target.issuer,
     ...(issuerChange ? { issuerChange } : {}),

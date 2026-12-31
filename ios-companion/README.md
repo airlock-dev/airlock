@@ -50,6 +50,8 @@ xcodebuild -project ios-companion/AirlockCompanionIOS.xcodeproj \
 
 This repo intentionally does not publish the iOS companion from public CI. The release lane is local: it builds and uploads from your Mac, while App Store Connect credentials stay in `ios-companion/.env.local`.
 
+Use Ruby 3.3 or newer with Bundler 2.5.22 (`gem install bundler -v 2.5.22`). Check `ruby -v` and `bundle -v` in the project root before running the recipes. The macOS system Ruby is too old for this Fastlane version.
+
 One-time setup:
 
 ```sh

@@ -54,5 +54,5 @@ function addAirlockReasonSchema(inputSchema: Tool['inputSchema']): Tool['inputSc
     required: required.includes(AIRLOCK_CONTEXT_KEY)
       ? required
       : [...required, AIRLOCK_CONTEXT_KEY],
-  } as Tool['inputSchema'];
+  };
 }

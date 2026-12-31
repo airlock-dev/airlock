@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { createConnection, isIP } from 'net';
-import Fastify from 'fastify';
+import { createHttpServer } from './security/http-server.js';
 import type { FastifyInstance } from 'fastify';
 import { ClientPool } from './pool/pool.js';
 import { eventEnabledProviders } from './pool/required-mcps.js';
@@ -234,7 +234,7 @@ export class Gateway {
 
     // Agent data-plane server. Control-plane routes are registered on a
     // separate listener below and must never be added to this app.
-    this.app = Fastify({ logger: false });
+    this.app = createHttpServer({ trustedProxies: this.config.server.trusted_proxies });
     // Detect silently-dead peers on long-lived MCP streams (SSE sessions, calls parked on
     // approval): half-open TCP never emits 'close', so without keep-alive a vanished client is
     // never cleaned up (see enableTcpKeepAlive). Probes surface the death and the existing close
@@ -338,7 +338,7 @@ export class Gateway {
     getRequestSecurity: () => RequestSecurityOptions
   ): Promise<void> {
     const management = this.config.server.management_api;
-    this.managementApp = Fastify({ logger: false });
+    this.managementApp = createHttpServer({ trustedProxies: this.config.server.trusted_proxies });
     // Same dead-peer detection for the control plane's long-lived SSE approval stream.
     enableTcpKeepAlive(this.managementApp.server);
 
@@ -498,6 +498,11 @@ export class Gateway {
     const restartFields: Array<[string, unknown, unknown]> = [
       ['server.host', oldServer.host, newServer.host],
       ['server.port', oldServer.port, newServer.port],
+      [
+        'server.trusted_proxies',
+        JSON.stringify(oldServer.trusted_proxies),
+        JSON.stringify(newServer.trusted_proxies),
+      ],
       ['server.expose_tools_api', oldServer.expose_tools_api, newServer.expose_tools_api],
       [
         'server.management_api.enabled',

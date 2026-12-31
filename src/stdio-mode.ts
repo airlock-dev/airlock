@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
-import Fastify, { type FastifyInstance } from 'fastify';
+import { createHttpServer } from './security/http-server.js';
+import { type FastifyInstance } from 'fastify';
 import { ClientPool } from './pool/pool.js';
 import { eventEnabledProviders, requiredMcpsForAgent } from './pool/required-mcps.js';
 import { ToolRegistry } from './registry/registry.js';
@@ -165,7 +166,7 @@ export async function runStdioMode(
   let reloadEpoch = 0;
 
   const bindStdioUploadListener = async (): Promise<{ app: FastifyInstance; baseUrl: string }> => {
-    const app = Fastify({ logger: false });
+    const app = createHttpServer();
     // Expose only single-use presigned upload/download routes on the ephemeral loopback listener;
     // direct agent-token routes belong to the authenticated HTTP gateway plane.
     await app.register(uploadsApiPlugin, {
@@ -534,7 +535,7 @@ async function startManagementApi(opts: {
   approvalPreviews: ApprovalPreviewReader;
   getRequestSecurity: () => RequestSecurityOptions;
 }): Promise<FastifyInstance | undefined> {
-  const app = Fastify({ logger: false });
+  const app = createHttpServer();
   const {
     auditLogger,
     hitlEngine,

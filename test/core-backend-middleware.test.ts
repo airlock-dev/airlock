@@ -84,7 +84,7 @@ describe('CLI param defaults', () => {
 describe('http timeout_ms', () => {
   async function timeoutUsed(requested: unknown): Promise<number | undefined> {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
-    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout').mockClear();
     await executeHttp(
       'get',
       {

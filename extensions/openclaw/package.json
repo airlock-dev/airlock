@@ -8,5 +8,11 @@
   },
   "devDependencies": {
     "openclaw": "latest"
+  },
+  "overrides": {
+    "openclaw": {
+      "ws": "^8.23.4",
+      "npm": "12.2.3"
+    }
   }
 }

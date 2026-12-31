@@ -54,7 +54,7 @@ let clientConnectCallCount = 0;
 vi.mock('@modelcontextprotocol/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@modelcontextprotocol/client')>()),
   auth: authMock,
-  StreamableHTTPClientTransport: vi.fn().mockImplementation(() => {
+  StreamableHTTPClientTransport: vi.fn().mockImplementation(function () {
     const t = {
       onclose: null as (() => void) | null,
       finishAuth: vi.fn().mockResolvedValue(undefined),
@@ -64,7 +64,7 @@ vi.mock('@modelcontextprotocol/client', async (importOriginal) => ({
     transportInstances.push(t);
     return t;
   }),
-  Client: vi.fn().mockImplementation(() => {
+  Client: vi.fn().mockImplementation(function () {
     const client = {
       connect: vi.fn().mockImplementation(async () => {
         clientConnectCallCount++;
@@ -87,25 +87,27 @@ let waitForAuthCodeImpl: () => Promise<string> = () => Promise.resolve('mock-aut
 let waitForTokenChangeImpl: (signal: AbortSignal) => Promise<void> = () => new Promise(() => {});
 vi.mock('../src/pool/oauth-provider.js', () => {
   return {
-    FileOAuthProvider: vi.fn().mockImplementation(() => ({
-      storageMode: 'writer',
-      tokens: vi.fn().mockResolvedValue(undefined),
-      beginAuthorization: vi.fn().mockResolvedValue(undefined),
-      waitForAuthCode: vi.fn().mockImplementation(() => waitForAuthCodeImpl()),
-      stopCallbackServer: vi.fn(),
-      stop: vi.fn(),
-      tokenVersion: vi.fn().mockResolvedValue(undefined),
-      waitForTokenChange: vi
-        .fn()
-        .mockImplementation((_previous: unknown, signal: AbortSignal) =>
-          waitForTokenChangeImpl(signal)
-        ),
-      // No refresh_token/expiry in these tests → proactive-refresh scheduling no-ops.
-      msUntilRefresh: vi.fn().mockResolvedValue(undefined),
-      runExclusive: vi.fn().mockImplementation((fn: () => Promise<unknown>) => fn()),
-      persistencePending: false,
-      exchangeMarker: undefined,
-    })),
+    FileOAuthProvider: vi.fn().mockImplementation(function () {
+      return {
+        storageMode: 'writer',
+        tokens: vi.fn().mockResolvedValue(undefined),
+        beginAuthorization: vi.fn().mockResolvedValue(undefined),
+        waitForAuthCode: vi.fn().mockImplementation(() => waitForAuthCodeImpl()),
+        stopCallbackServer: vi.fn(),
+        stop: vi.fn(),
+        tokenVersion: vi.fn().mockResolvedValue(undefined),
+        waitForTokenChange: vi
+          .fn()
+          .mockImplementation((_previous: unknown, signal: AbortSignal) =>
+            waitForTokenChangeImpl(signal)
+          ),
+        // No refresh_token/expiry in these tests → proactive-refresh scheduling no-ops.
+        msUntilRefresh: vi.fn().mockResolvedValue(undefined),
+        runExclusive: vi.fn().mockImplementation((fn: () => Promise<unknown>) => fn()),
+        persistencePending: false,
+        exchangeMarker: undefined,
+      };
+    }),
   };
 });
 
@@ -329,12 +331,14 @@ describe('HttpMcpClient — plain header auth (no OAuth)', () => {
   it('does not start OAuth flow for non-401 errors', async () => {
     // Make connect throw a generic error (not UnauthorizedError)
     const { Client } = await import('@modelcontextprotocol/client');
-    (Client as ReturnType<typeof vi.fn>).mockImplementationOnce(() => ({
-      connect: vi.fn().mockRejectedValue(new Error('Network error')),
-      listTools: vi.fn(),
-      callTool: vi.fn(),
-      getServerVersion: vi.fn(),
-    }));
+    (Client as ReturnType<typeof vi.fn>).mockImplementationOnce(function () {
+      return {
+        connect: vi.fn().mockRejectedValue(new Error('Network error')),
+        listTools: vi.fn(),
+        callTool: vi.fn(),
+        getServerVersion: vi.fn(),
+      };
+    });
 
     const { FileOAuthProvider } = await import('../src/pool/oauth-provider.js');
     const client = new HttpMcpClient('posthog', 'https://mcp.posthog.com/mcp', undefined, true);

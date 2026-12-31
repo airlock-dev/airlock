@@ -122,13 +122,13 @@ describe('runStdioMode()', () => {
     vi.spyOn(poolModule.ClientPool.prototype, 'initialize').mockResolvedValue();
     const poolInstances: (typeof poolModule.ClientPool)[] = [];
     const OrigClientPool = poolModule.ClientPool;
-    vi.spyOn(poolModule, 'ClientPool' as keyof typeof poolModule).mockImplementation(
-      (mcps: Record<string, unknown>) => {
-        const instance = new OrigClientPool(mcps as never);
-        poolInstances.push(instance as never);
-        return instance;
-      }
-    );
+    vi.spyOn(poolModule, 'ClientPool' as keyof typeof poolModule).mockImplementation(function (
+      mcps: Record<string, unknown>
+    ) {
+      const instance = new OrigClientPool(mcps as never);
+      poolInstances.push(instance as never);
+      return instance;
+    });
 
     const config = {
       ...MINIMAL_CONFIG,

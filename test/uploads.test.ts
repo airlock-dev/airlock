@@ -1171,9 +1171,11 @@ describe('Middleware + Adapters end-to-end (MCP, OpenAPI, HTTP, CLI, HITL, Audit
       () => Promise.reject(new Error('missing execute'))
     );
 
-    await new Promise((r) => setTimeout(r, 20));
-    const pending = hitlEngine.getPending();
-    expect(pending).toHaveLength(1);
+    const pending = await vi.waitFor(() => {
+      const tickets = hitlEngine.getPending();
+      expect(tickets).toHaveLength(1);
+      return tickets;
+    });
     expect(pending[0].args.content_base64).toContain('bug.png');
     expect(pending[0].args.content_base64).toContain('image/png');
     expect(pending[0].args.content_base64).toContain(shot.sha256.slice(0, 12));

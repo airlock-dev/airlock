@@ -435,7 +435,7 @@ export class EventsAwareClient extends Client {
               cause: 'remote',
               error: new Error('events/stream: upstream stream ended'),
             }),
-        } as Parameters<typeof transport.send>[1])
+        })
         .catch(routeSendFailure);
     } catch (err) {
       routeSendFailure(err);
